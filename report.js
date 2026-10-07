@@ -179,6 +179,37 @@ function renderModalSnapshot(t){
     </div>
   `).join('');
 }
+// Modal version of creatorMetaLine() — same followers/province info, shown
+// as chips (matching the Creator Snapshot chip styling below it) instead
+// of a plain text line, since the modal has the room for it.
+function renderModalMeta(c){
+  const chips = [];
+  if(c.followers) chips.push(`${escapeHtml(c.followers)} followers`);
+  if(c.province) chips.push(escapeHtml(c.province));
+  if(!chips.length) return '';
+  return `<div class="creator-modal-meta-chips">${chips.map(ch => `<span class="creator-modal-snap-chip">${ch}</span>`).join('')}</div>`;
+}
+
+// Rates this page/creator charges per deliverable — entered manually per
+// report (see the Rates block in admin.js's report editor) so a brand
+// asking "what does this page charge for X" has an answer right in the
+// report instead of someone having to track it down separately.
+function renderModalRates(c){
+  const rates = Array.isArray(c.rates) ? c.rates.filter(r => r.deliverable || r.price) : [];
+  if(!rates.length) return '';
+  return `
+    <div class="creator-modal-rates-panel">
+      <div class="creator-modal-snap-label">Rates</div>
+      ${rates.map(r => `
+        <div class="creator-modal-rate-row">
+          <span class="creator-modal-rate-deliverable">${escapeHtml(r.deliverable || 'Deliverable')}</span>
+          <span class="creator-modal-rate-price">${escapeHtml(r.price || '—')}</span>
+        </div>
+      `).join('')}
+    </div>
+  `;
+}
+
 function buildMarqueeGroup(name){
   const upper = escapeHtml((name || '').toUpperCase());
   const sep = `<span class="creator-modal-marquee-sep">•</span>`;
@@ -320,16 +351,31 @@ function scheduleLiveRefresh(identifier, passcode){
   }, 45000);
 }
 
+// Follower count + province, shown as a clean line under the name instead
+// of being typed into the name field itself (e.g. "6ixBuzz TV, 2.6 million
+// followers, Ontario" all crammed into one string) — only renders the
+// parts that are actually filled in on this creator.
+function creatorMetaLine(c){
+  const parts = [];
+  if(c.followers) parts.push(`${escapeHtml(c.followers)} followers`);
+  if(c.province) parts.push(escapeHtml(c.province));
+  return parts.join(' &middot; ');
+}
+
 function renderCreatorCards(creators){
   const grid = document.getElementById('creatorsGrid');
   grid.innerHTML = creators.map((c, idx) => {
     const profiles = Array.isArray(c.profiles) ? c.profiles.filter(p => p.url) : [];
     const posts = Array.isArray(c.posts) ? c.posts.filter(p => p.url) : [];
+    const metaLine = creatorMetaLine(c);
     return `
       <div class="creator-card" data-name="${escapeHtml((c.name || '').toLowerCase())}">
         <div class="creator-card-head">
           <img class="creator-photo" src="${creatorPhotoOrFallback(c)}" alt="" onerror="this.style.visibility='hidden'">
-          <button type="button" class="creator-name creator-name-link" data-creator-idx="${idx}">${escapeHtml(c.name)}</button>
+          <div>
+            <button type="button" class="creator-name creator-name-link" data-creator-idx="${idx}">${escapeHtml(c.name)}</button>
+            ${metaLine ? `<div class="creator-card-meta">${metaLine}</div>` : ''}
+          </div>
         </div>
         ${profiles.length ? `
           <div class="creator-profiles">
@@ -453,6 +499,8 @@ function openCreatorModal(c){
   photo.style.visibility = '';
   photo.src = creatorPhotoOrFallback(c);
   document.getElementById('creatorModalName').textContent = c.name || '';
+  document.getElementById('creatorModalMeta').innerHTML = renderModalMeta(c);
+  document.getElementById('creatorModalRates').innerHTML = renderModalRates(c);
 
   const profilesWrap = document.getElementById('creatorModalProfiles');
   profilesWrap.innerHTML = profiles.length
