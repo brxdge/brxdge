@@ -25,7 +25,7 @@
      lives at the repo root. Bit everyone once already (this same file,
      loaded at the pretty URL, silently failed to pick up its own CSS/JS
      until this got fixed) — don't relative-ize these again. -->
-<link rel="stylesheet" href="/report.css?v=15">
+<link rel="stylesheet" href="/report.css?v=16">
 <script>
   // Same "apply before first paint" pattern as the main site, and the
   // same localStorage key — if this brand contact ever also lands on
@@ -136,11 +136,15 @@
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="1.8"/><path d="M20 20l-3.5-3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
           <input type="text" id="creatorSearch" placeholder="Search creators…" autocomplete="off">
         </div>
-        <!-- Only shown once a Creators/Pages tile filter or a search is
-             actually active (see applyFilters() in report.js) — clears
-             both back to "All" in one click. -->
-        <button type="button" class="toolbar-show-all" id="showAllBtn" style="display:none;">Show all</button>
-        <span class="toolbar-count" id="toolbarCount"></span>
+        <div class="toolbar-right">
+          <!-- Only shown once a Creators/Pages tile filter or a search is
+               actually active (see applyFilters() in report.js) — clears
+               both back to "All" in one click. Grouped with the count
+               (rather than as its own flex item) so it sits right beside
+               "N creators" instead of floating in the middle of the bar. -->
+          <button type="button" class="toolbar-show-all" id="showAllBtn" style="display:none;">Show all</button>
+          <span class="toolbar-count" id="toolbarCount"></span>
+        </div>
       </div>
 
       <div class="report-creators-grid" id="creatorsGrid"></div>
