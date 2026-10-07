@@ -1105,8 +1105,11 @@ function openReportModal(index){
 
       <div class="report-creators-editor">
         <div class="panel-head" style="padding:0 0 10px; margin-bottom:0;">
-          <div><h2 style="font-size:15px;">Creators</h2></div>
-          <button type="button" class="btn btn-ghost btn-sm" id="addReportCreatorBtn">+ Add Creator</button>
+          <div><h2 style="font-size:15px;">Creators &amp; Pages</h2></div>
+          <div style="display:flex; gap:8px;">
+            <button type="button" class="btn btn-ghost btn-sm" id="addReportCreatorBtn">+ Add Creator</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="addReportPageBtn">+ Add Page</button>
+          </div>
         </div>
         <div id="reportCreatorsList"></div>
       </div>
@@ -1146,8 +1149,18 @@ function openReportModal(index){
   });
 
   renderCreatorsEditor();
+  // Both buttons create the same underlying object shape (every field
+  // exists either way) — only `type` differs, which is what
+  // renderCreatorsEditor() uses to decide which field set to show. That
+  // keeps switching the toggle on an existing entry lossless: nothing
+  // has to be deleted or recreated, a hidden field's value is just
+  // sitting there unused until you switch back.
   document.getElementById('addReportCreatorBtn').addEventListener('click', () => {
-    reportDraft.creators.push({ id: 'local_' + Math.random().toString(36).slice(2, 9), name: '', email: '', photo: '', followers: '', province: '', rates: [], profiles: [], posts: [] });
+    reportDraft.creators.push({ id: 'local_' + Math.random().toString(36).slice(2, 9), type: 'creator', name: '', email: '', photo: '', followers: '', province: '', rates: [], profiles: [], posts: [] });
+    renderCreatorsEditor();
+  });
+  document.getElementById('addReportPageBtn').addEventListener('click', () => {
+    reportDraft.creators.push({ id: 'local_' + Math.random().toString(36).slice(2, 9), type: 'page', name: '', email: '', photo: '', followers: '', province: '', rates: [], profiles: [], posts: [] });
     renderCreatorsEditor();
   });
 
@@ -1174,6 +1187,7 @@ function openReportModal(index){
         creators: reportDraft.creators
           .map(c => ({
             id: c.id || '',
+            type: c.type === 'page' ? 'page' : 'creator',
             name: (c.name || '').trim(),
             email: (c.email || '').trim(),
             photo: c.photo || '',
@@ -1199,64 +1213,82 @@ function openReportModal(index){
   });
 }
 
-function renderCreatorsEditor(){
-  const wrap = document.getElementById('reportCreatorsList');
-  if(!wrap) return;
-  if(!reportDraft.creators.length){
-    wrap.innerHTML = `<p style="color:var(--muted); font-size:13px; margin:4px 0 12px;">No creators added yet.</p>`;
-  } else {
-    wrap.innerHTML = reportDraft.creators.map((c, ci) => `
-      <div class="report-creator-box">
-        <div class="report-creator-head">
-          <select class="report-pick-talent" data-creator="${ci}">
-            <option value="">Auto-fill from talent roster (pulls their photo + socials)…</option>
-            ${rosterData.map(t => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)}</option>`).join('')}
-          </select>
-          <button type="button" class="btn btn-danger btn-sm" data-remove-creator="${ci}">Remove</button>
-        </div>
-        <div class="field"><label>Page / Creator Name</label><input type="text" class="report-creator-name" data-creator="${ci}" value="${escapeHtml(c.name)}" placeholder="Page or creator name"></div>
+// "Page" entries (a brand-facing page, not necessarily anyone on your
+// roster) get a lean field set: name, follower count, province, rates,
+// and a profile link — no email/photo/roster-matching, since a page
+// isn't a person you're tracking live analytics for.
+function renderPageFields(c, ci){
+  return `
+    <div class="field"><label>Page Name</label><input type="text" class="report-creator-name" data-creator="${ci}" value="${escapeHtml(c.name)}" placeholder="Page name"></div>
+    <div class="report-link-row">
+      <div class="field" style="flex:1; margin-bottom:0;"><label>Follower Count</label><input type="text" class="report-creator-followers" data-creator="${ci}" value="${escapeHtml(c.followers)}" placeholder="e.g. 2.6M"></div>
+      <div class="field" style="flex:1; margin-bottom:0;">
+        <label>Province</label>
+        <select class="report-creator-province" data-creator="${ci}">
+          <option value="">Not specified</option>
+          ${CANADIAN_PROVINCES.map(p => `<option value="${p}" ${c.province===p?'selected':''}>${p}</option>`).join('')}
+        </select>
+      </div>
+    </div>
+    <div class="report-links-block">
+      <label>Rates <span style="font-weight:400; color:var(--muted);">(what this page charges per deliverable — shown right on the report, so brands don't have to ask)</span></label>
+      ${(c.rates||[]).map((r, ri) => `
         <div class="report-link-row">
-          <div class="field" style="flex:1; margin-bottom:0;"><label>Follower Count</label><input type="text" class="report-creator-followers" data-creator="${ci}" value="${escapeHtml(c.followers)}" placeholder="e.g. 2.6M"></div>
-          <div class="field" style="flex:1; margin-bottom:0;">
-            <label>Province</label>
-            <select class="report-creator-province" data-creator="${ci}">
-              <option value="">Not specified</option>
-              ${CANADIAN_PROVINCES.map(p => `<option value="${p}" ${c.province===p?'selected':''}>${p}</option>`).join('')}
-            </select>
-          </div>
+          <input type="text" class="report-rate-deliverable" data-creator="${ci}" data-idx="${ri}" placeholder="e.g. Instagram Reel" value="${escapeHtml(r.deliverable)}">
+          <input type="text" class="report-rate-price" data-creator="${ci}" data-idx="${ri}" placeholder="e.g. $500" value="${escapeHtml(r.price)}" style="flex:0 0 120px;">
+          <button type="button" class="btn btn-ghost btn-sm" data-remove-rate="${ci}:${ri}">&times;</button>
         </div>
-        <div class="field"><label>Email <span style="font-weight:400; color:var(--muted);">(matches this creator to their real analytics for the Live Performance panel)</span></label><input type="email" class="report-creator-email" data-creator="${ci}" value="${escapeHtml(c.email)}" placeholder="Must match their email in the talent roster"></div>
-        <div class="field">
-          <label>Photo</label>
-          ${c.photo ? `<img class="table-logo" style="width:44px; height:44px; margin-bottom:6px;" src="${c.photo}">` : ''}
-          <input type="file" class="report-creator-photo-file" data-creator="${ci}" accept="image/*">
+      `).join('')}
+      <button type="button" class="btn btn-ghost btn-sm" data-add-rate="${ci}">+ Add Rate</button>
+    </div>
+    <div class="report-links-block">
+      <label>Profile Links</label>
+      ${(c.profiles||[]).map((p, pi) => `
+        <div class="report-link-row">
+          <select class="report-profile-platform" data-creator="${ci}" data-idx="${pi}">
+            ${REPORT_PLATFORMS.map(pl => `<option value="${pl}" ${p.platform===pl?'selected':''}>${pl}</option>`).join('')}
+          </select>
+          <input type="text" class="report-profile-url" data-creator="${ci}" data-idx="${pi}" placeholder="https://instagram.com/..." value="${escapeHtml(p.url)}">
+          <button type="button" class="btn btn-ghost btn-sm" data-remove-profile="${ci}:${pi}">&times;</button>
         </div>
-        <div class="report-links-block">
-          <label>Rates <span style="font-weight:400; color:var(--muted);">(what this page charges per deliverable — shown right on the report, so brands don't have to ask)</span></label>
-          ${(c.rates||[]).map((r, ri) => `
-            <div class="report-link-row">
-              <input type="text" class="report-rate-deliverable" data-creator="${ci}" data-idx="${ri}" placeholder="e.g. Instagram Reel" value="${escapeHtml(r.deliverable)}">
-              <input type="text" class="report-rate-price" data-creator="${ci}" data-idx="${ri}" placeholder="e.g. $500" value="${escapeHtml(r.price)}" style="flex:0 0 120px;">
-              <button type="button" class="btn btn-ghost btn-sm" data-remove-rate="${ci}:${ri}">&times;</button>
-            </div>
-          `).join('')}
-          <button type="button" class="btn btn-ghost btn-sm" data-add-rate="${ci}">+ Add Rate</button>
+      `).join('')}
+      <button type="button" class="btn btn-ghost btn-sm" data-add-profile="${ci}">+ Add Profile Link</button>
+    </div>
+  `;
+}
+
+// "Creator" entries — the original field set, unchanged: roster auto-fill,
+// name, email (for the Live Performance analytics match), photo, profile
+// links, and post links. No follower count/province/rates — those are
+// Page-only fields.
+function renderCreatorFields(c, ci){
+  return `
+    <select class="report-pick-talent" data-creator="${ci}">
+      <option value="">Auto-fill from talent roster (pulls their photo + socials)…</option>
+      ${rosterData.map(t => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)}</option>`).join('')}
+    </select>
+    <div class="field"><label>Creator Name</label><input type="text" class="report-creator-name" data-creator="${ci}" value="${escapeHtml(c.name)}" placeholder="Creator name"></div>
+    <div class="field"><label>Email <span style="font-weight:400; color:var(--muted);">(matches this creator to their real analytics for the Live Performance panel)</span></label><input type="email" class="report-creator-email" data-creator="${ci}" value="${escapeHtml(c.email)}" placeholder="Must match their email in the talent roster"></div>
+    <div class="field">
+      <label>Photo</label>
+      ${c.photo ? `<img class="table-logo" style="width:44px; height:44px; margin-bottom:6px;" src="${c.photo}">` : ''}
+      <input type="file" class="report-creator-photo-file" data-creator="${ci}" accept="image/*">
+    </div>
+    <div class="report-links-block">
+      <label>Profile Links</label>
+      ${(c.profiles||[]).map((p, pi) => `
+        <div class="report-link-row">
+          <select class="report-profile-platform" data-creator="${ci}" data-idx="${pi}">
+            ${REPORT_PLATFORMS.map(pl => `<option value="${pl}" ${p.platform===pl?'selected':''}>${pl}</option>`).join('')}
+          </select>
+          <input type="text" class="report-profile-url" data-creator="${ci}" data-idx="${pi}" placeholder="https://instagram.com/..." value="${escapeHtml(p.url)}">
+          <button type="button" class="btn btn-ghost btn-sm" data-remove-profile="${ci}:${pi}">&times;</button>
         </div>
-        <div class="report-links-block">
-          <label>Profile Links</label>
-          ${(c.profiles||[]).map((p, pi) => `
-            <div class="report-link-row">
-              <select class="report-profile-platform" data-creator="${ci}" data-idx="${pi}">
-                ${REPORT_PLATFORMS.map(pl => `<option value="${pl}" ${p.platform===pl?'selected':''}>${pl}</option>`).join('')}
-              </select>
-              <input type="text" class="report-profile-url" data-creator="${ci}" data-idx="${pi}" placeholder="https://instagram.com/..." value="${escapeHtml(p.url)}">
-              <button type="button" class="btn btn-ghost btn-sm" data-remove-profile="${ci}:${pi}">&times;</button>
-            </div>
-          `).join('')}
-          <button type="button" class="btn btn-ghost btn-sm" data-add-profile="${ci}">+ Add Profile Link</button>
-        </div>
-        <div class="report-links-block">
-          <label>Post Links</label>
+      `).join('')}
+      <button type="button" class="btn btn-ghost btn-sm" data-add-profile="${ci}">+ Add Profile Link</button>
+    </div>
+    <div class="report-links-block">
+      <label>Post Links</label>
           ${(c.posts||[]).map((p, pi) => `
             <div class="report-post-box">
               <div class="report-link-row">
@@ -1301,8 +1333,30 @@ function renderCreatorsEditor(){
           `).join('')}
           <button type="button" class="btn btn-ghost btn-sm" data-add-post="${ci}">+ Add Post Link</button>
         </div>
+  `;
+}
+
+function renderCreatorsEditor(){
+  const wrap = document.getElementById('reportCreatorsList');
+  if(!wrap) return;
+  if(!reportDraft.creators.length){
+    wrap.innerHTML = `<p style="color:var(--muted); font-size:13px; margin:4px 0 12px;">No creators or pages added yet.</p>`;
+  } else {
+    wrap.innerHTML = reportDraft.creators.map((c, ci) => {
+      const type = c.type === 'page' ? 'page' : 'creator';
+      return `
+      <div class="report-creator-box">
+        <div class="report-creator-head">
+          <div class="report-type-toggle">
+            <button type="button" class="report-type-btn ${type==='creator'?'active':''}" data-set-type="${ci}:creator">Creator</button>
+            <button type="button" class="report-type-btn ${type==='page'?'active':''}" data-set-type="${ci}:page">Page</button>
+          </div>
+          <button type="button" class="btn btn-danger btn-sm" data-remove-creator="${ci}">Remove</button>
+        </div>
+        ${type === 'page' ? renderPageFields(c, ci) : renderCreatorFields(c, ci)}
       </div>
-    `).join('');
+    `;
+    }).join('');
   }
   wireCreatorsEditorEvents();
 }
@@ -1310,6 +1364,14 @@ function renderCreatorsEditor(){
 function wireCreatorsEditorEvents(){
   const wrap = document.getElementById('reportCreatorsList');
   if(!wrap) return;
+
+  wrap.querySelectorAll('[data-set-type]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const [ci, newType] = btn.dataset.setType.split(':');
+      reportDraft.creators[Number(ci)].type = newType;
+      renderCreatorsEditor();
+    });
+  });
 
   wrap.querySelectorAll('.report-pick-talent').forEach(sel => {
     sel.addEventListener('change', (e) => {
