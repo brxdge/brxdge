@@ -232,7 +232,19 @@ function showState(which){
 let currentCreators = []; // full list, so search can filter without re-fetching
 let currentReport = null; // the loaded report — the Message Us form tags its submission with this
 
+// Which type the Creators/Pages stat tiles are currently filtering the grid
+// to — 'all' | 'creator' | 'page'. Reset whenever a report loads (see
+// renderReport below) so it never carries over if this ever runs twice.
+let currentCreatorTypeFilter = 'all';
+
+// The stat strip at the top doubles as a type filter: the Creators and
+// Pages tiles are real buttons (clicking one filters the grid below to
+// just that type, same tile again clears it back to "All"), while Posts/
+// Platforms/Last Updated stay plain, non-interactive tiles since there's
+// nothing to filter by for those.
 function renderStats(report, creators){
+  const creatorCount = creators.filter(c => c.type !== 'page').length;
+  const pageCount = creators.filter(c => c.type === 'page').length;
   const postsCount = creators.reduce((sum, c) => sum + (Array.isArray(c.posts) ? c.posts.filter(p => p.url).length : 0), 0);
   const platforms = new Set();
   creators.forEach(c => {
@@ -241,18 +253,30 @@ function renderStats(report, creators){
   });
 
   const stats = [
-    { val: creators.length, lbl: creators.length === 1 ? 'Creator' : 'Creators' },
+    { val: creatorCount, lbl: creatorCount === 1 ? 'Creator' : 'Creators', filterType: 'creator' },
+    { val: pageCount, lbl: pageCount === 1 ? 'Page' : 'Pages', filterType: 'page' },
     { val: postsCount, lbl: postsCount === 1 ? 'Post' : 'Posts' },
     { val: platforms.size, lbl: platforms.size === 1 ? 'Platform' : 'Platforms' },
     { val: formatUpdatedDate(report.updatedAt), lbl: 'Last Updated' },
   ];
 
-  document.getElementById('reportStats').innerHTML = stats.map(s => `
-    <div class="report-stat">
-      <div class="rs-val">${s.val}</div>
-      <div class="rs-lbl">${s.lbl}</div>
-    </div>
-  `).join('');
+  document.getElementById('reportStats').innerHTML = stats.map(s => {
+    if(!s.filterType){
+      return `
+        <div class="report-stat">
+          <div class="rs-val">${s.val}</div>
+          <div class="rs-lbl">${s.lbl}</div>
+        </div>
+      `;
+    }
+    const active = currentCreatorTypeFilter === s.filterType;
+    return `
+      <button type="button" class="report-stat report-stat-btn${active ? ' report-stat-active' : ''}" data-filter-type="${s.filterType}" aria-pressed="${active}">
+        <div class="rs-val">${s.val}</div>
+        <div class="rs-lbl">${s.lbl}</div>
+      </button>
+    `;
+  }).join('');
 }
 
 /* ---------------- LIVE PERFORMANCE PANEL ----------------
@@ -378,9 +402,11 @@ function renderCreatorCards(creators){
     const posts = Array.isArray(c.posts) ? c.posts.filter(p => p.url) : [];
     const metaLine = creatorMetaLine(c);
     return `
-      <div class="creator-card" data-name="${escapeHtml((c.name || '').toLowerCase())}">
+      <div class="creator-card" data-name="${escapeHtml((c.name || '').toLowerCase())}" data-type="${c.type === 'page' ? 'page' : 'creator'}">
         <div class="creator-card-head">
-          <img class="creator-photo" src="${creatorPhotoOrFallback(c)}" alt="" onerror="this.style.visibility='hidden'">
+          <button type="button" class="creator-photo-link" data-creator-idx="${idx}" aria-label="View ${escapeHtml(c.name)} overview">
+            <img class="creator-photo" src="${creatorPhotoOrFallback(c)}" alt="" onerror="this.style.visibility='hidden'">
+          </button>
           <div>
             <button type="button" class="creator-name creator-name-link" data-creator-idx="${idx}">${escapeHtml(c.name)}</button>
             ${metaLine ? `<div class="creator-card-meta">${metaLine}</div>` : ''}
@@ -441,23 +467,33 @@ function renderCreatorCards(creators){
   }).join('');
 }
 
-function applySearch(query){
-  const q = query.trim().toLowerCase();
+// Combines the search box with the Creators/Pages stat-tile filter (see
+// renderStats above) into the one pass over the grid — a card has to match
+// both to stay visible. Re-run on every keystroke in the search box AND
+// every click on a stat tile, so either control alone keeps the other's
+// current state intact (searching while filtered to Pages only searches
+// within Pages, etc).
+function applyFilters(){
+  const query = document.getElementById('creatorSearch').value.trim().toLowerCase();
   const cards = Array.from(document.querySelectorAll('.creator-card'));
   let visibleCount = 0;
   cards.forEach(card => {
-    const match = !q || card.dataset.name.includes(q);
+    const matchesSearch = !query || card.dataset.name.includes(query);
+    const matchesType = currentCreatorTypeFilter === 'all' || card.dataset.type === currentCreatorTypeFilter;
+    const match = matchesSearch && matchesType;
     card.style.display = match ? '' : 'none';
     if(match) visibleCount++;
   });
 
   const grid = document.getElementById('creatorsGrid');
   const searchEmpty = document.getElementById('searchEmpty');
-  const searchEmptyQuery = document.getElementById('searchEmptyQuery');
+  const searchEmptyText = document.getElementById('searchEmptyText');
+  const typeNoun = currentCreatorTypeFilter === 'page' ? 'pages' : currentCreatorTypeFilter === 'creator' ? 'creators' : 'creators or pages';
+
   if(currentCreators.length && visibleCount === 0){
     grid.style.display = 'none';
     searchEmpty.style.display = 'block';
-    searchEmptyQuery.textContent = `"${query.trim()}"`;
+    searchEmptyText.textContent = query ? `No ${typeNoun} match "${query}".` : `No ${typeNoun} in this report yet.`;
   } else {
     grid.style.display = currentCreators.length ? 'grid' : 'none';
     searchEmpty.style.display = 'none';
@@ -465,9 +501,11 @@ function applySearch(query){
 
   const countLabel = document.getElementById('toolbarCount');
   if(currentCreators.length){
-    countLabel.textContent = q
-      ? `${visibleCount} of ${currentCreators.length} creator${currentCreators.length === 1 ? '' : 's'}`
-      : `${currentCreators.length} creator${currentCreators.length === 1 ? '' : 's'}`;
+    const totalForFilter = currentCreatorTypeFilter === 'all' ? currentCreators.length : currentCreators.filter(c => (c.type === 'page' ? 'page' : 'creator') === currentCreatorTypeFilter).length;
+    const singularNoun = currentCreatorTypeFilter === 'page' ? 'page' : 'creator';
+    countLabel.textContent = query
+      ? `${visibleCount} of ${totalForFilter} ${singularNoun}${totalForFilter === 1 ? '' : 's'}`
+      : `${totalForFilter} ${singularNoun}${totalForFilter === 1 ? '' : 's'}`;
   } else {
     countLabel.textContent = '';
   }
@@ -560,7 +598,10 @@ function wireCreatorModal(){
   // per-card, so it keeps working with no extra wiring after every
   // renderCreatorCards() re-render.
   document.getElementById('creatorsGrid').addEventListener('click', (e) => {
-    const nameBtn = e.target.closest('.creator-name-link');
+    // Both the name and the photo/placeholder open the same overview —
+    // whichever one the click landed in, it's keyed by the same
+    // data-creator-idx so there's just one lookup to keep in sync.
+    const nameBtn = e.target.closest('.creator-name-link, .creator-photo-link');
     if(nameBtn){
       const c = currentCreators[Number(nameBtn.dataset.creatorIdx)];
       if(c) openCreatorModal(c);
@@ -801,8 +842,20 @@ function renderReport(report){
   }
 
   currentCreators = Array.isArray(report.creators) ? report.creators : [];
+  currentCreatorTypeFilter = 'all';
   renderStats(report, currentCreators);
   renderLivePanel(report.liveMetrics);
+
+  // Delegated on the stat strip itself (not the individual tiles) so it
+  // keeps working across every renderStats() re-render below — clicking an
+  // active tile again clears the filter back to "All".
+  document.getElementById('reportStats').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-filter-type]');
+    if(!btn) return;
+    currentCreatorTypeFilter = currentCreatorTypeFilter === btn.dataset.filterType ? 'all' : btn.dataset.filterType;
+    renderStats(report, currentCreators);
+    applyFilters();
+  });
 
   const grid = document.getElementById('creatorsGrid');
   const empty = document.getElementById('creatorsEmpty');
@@ -817,10 +870,10 @@ function renderReport(report){
 
   renderCreatorCards(currentCreators);
   grid.style.display = 'grid';
-  document.getElementById('toolbarCount').textContent = `${currentCreators.length} creator${currentCreators.length === 1 ? '' : 's'}`;
+  applyFilters();
 
   const searchInput = document.getElementById('creatorSearch');
-  searchInput.addEventListener('input', () => applySearch(searchInput.value));
+  searchInput.addEventListener('input', () => applyFilters());
 }
 
 /* ---------------- HELP WIDGET (floating FAQ + Message Us) ----------------
