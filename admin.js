@@ -976,6 +976,12 @@ const CANADIAN_PROVINCES = [
 // discarded on Cancel) when the form is submitted.
 let reportDraft = null;
 
+// Which subset of reportDraft.creators the editor list is currently
+// showing — 'all' | 'creator' | 'page'. Reset to 'all' every time a report
+// is opened (see openReportModal) so the filter never carries over stale
+// from a previously-edited report.
+let reportCreatorsFilter = 'all';
+
 // Prefers the new pretty URL (brxdge.ca/<slug>-report/) now that every
 // report gets a slug — falls back to the old ?t=<shareToken> form only
 // for the rare case of a report whose slug somehow isn't set yet (a save
@@ -1088,6 +1094,7 @@ function openReportModal(index){
   // Deep copy so editing (or Cancel) never mutates reportsData until Save.
   reportDraft = existing ? JSON.parse(JSON.stringify(existing)) : { id: '', shareToken: '', slug: '', passcode: '', title: '', brandName: '', brandLogo: '', notes: '', creators: [] };
   if(!Array.isArray(reportDraft.creators)) reportDraft.creators = [];
+  reportCreatorsFilter = 'all';
 
   document.getElementById('reportModal').innerHTML = `
     <button class="modal-close" data-close>&times;</button>
@@ -1110,6 +1117,11 @@ function openReportModal(index){
             <button type="button" class="btn btn-ghost btn-sm" id="addReportCreatorBtn">+ Add Creator</button>
             <button type="button" class="btn btn-ghost btn-sm" id="addReportPageBtn">+ Add Page</button>
           </div>
+        </div>
+        <div class="report-type-toggle" id="reportFilterTabs" style="margin-bottom:10px;">
+          <button type="button" class="report-type-btn active" data-filter="all">All</button>
+          <button type="button" class="report-type-btn" data-filter="creator">Creators</button>
+          <button type="button" class="report-type-btn" data-filter="page">Pages</button>
         </div>
         <div id="reportCreatorsList"></div>
       </div>
@@ -1157,11 +1169,19 @@ function openReportModal(index){
   // sitting there unused until you switch back.
   document.getElementById('addReportCreatorBtn').addEventListener('click', () => {
     reportDraft.creators.push({ id: 'local_' + Math.random().toString(36).slice(2, 9), type: 'creator', name: '', email: '', photo: '', followers: '', province: '', rates: [], profiles: [], posts: [] });
-    renderCreatorsEditor();
+    // If the list is currently filtered down to just Pages, a brand-new
+    // Creator would land out of view the moment it's added — switch back
+    // to "All" so it's visible right away instead of seeming to vanish.
+    setReportCreatorsFilter(reportCreatorsFilter === 'page' ? 'all' : reportCreatorsFilter);
   });
   document.getElementById('addReportPageBtn').addEventListener('click', () => {
     reportDraft.creators.push({ id: 'local_' + Math.random().toString(36).slice(2, 9), type: 'page', name: '', email: '', photo: '', followers: '', province: '', rates: [], profiles: [], posts: [] });
-    renderCreatorsEditor();
+    setReportCreatorsFilter(reportCreatorsFilter === 'creator' ? 'all' : reportCreatorsFilter);
+  });
+  document.getElementById('reportFilterTabs').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-filter]');
+    if(!btn) return;
+    setReportCreatorsFilter(btn.dataset.filter);
   });
 
   document.getElementById('reportForm').addEventListener('submit', async (e) => {
@@ -1274,6 +1294,24 @@ function renderCreatorFields(c, ci){
       ${c.photo ? `<img class="table-logo" style="width:44px; height:44px; margin-bottom:6px;" src="${c.photo}">` : ''}
       <input type="file" class="report-creator-photo-file" data-creator="${ci}" accept="image/*">
     </div>
+    <div class="field">
+      <label>Province <span style="font-weight:400; color:var(--muted);">(optional)</span></label>
+      <select class="report-creator-province" data-creator="${ci}">
+        <option value="">Not specified</option>
+        ${CANADIAN_PROVINCES.map(p => `<option value="${p}" ${c.province===p?'selected':''}>${p}</option>`).join('')}
+      </select>
+    </div>
+    <div class="report-links-block">
+      <label>Rates <span style="font-weight:400; color:var(--muted);">(optional — what this creator charges per deliverable, shown right on the report)</span></label>
+      ${(c.rates||[]).map((r, ri) => `
+        <div class="report-link-row">
+          <input type="text" class="report-rate-deliverable" data-creator="${ci}" data-idx="${ri}" placeholder="e.g. Instagram Reel" value="${escapeHtml(r.deliverable)}">
+          <input type="text" class="report-rate-price" data-creator="${ci}" data-idx="${ri}" placeholder="e.g. $500" value="${escapeHtml(r.price)}" style="flex:0 0 120px;">
+          <button type="button" class="btn btn-ghost btn-sm" data-remove-rate="${ci}:${ri}">&times;</button>
+        </div>
+      `).join('')}
+      <button type="button" class="btn btn-ghost btn-sm" data-add-rate="${ci}">+ Add Rate</button>
+    </div>
     <div class="report-links-block">
       <label>Profile Links</label>
       ${(c.profiles||[]).map((p, pi) => `
@@ -1336,13 +1374,38 @@ function renderCreatorFields(c, ci){
   `;
 }
 
+// Switches the All/Creators/Pages filter: updates which entries
+// renderCreatorsEditor() shows and keeps the tab buttons' active state in
+// sync with it. Centralized here (rather than inline in the tab click
+// handler) so the "+ Add Creator"/"+ Add Page"/type-toggle handlers can
+// also call it when they need to clear a filter that would otherwise hide
+// the very entry that was just added or switched.
+function setReportCreatorsFilter(filter){
+  reportCreatorsFilter = filter;
+  const tabs = document.getElementById('reportFilterTabs');
+  if(tabs) tabs.querySelectorAll('[data-filter]').forEach(b => b.classList.toggle('active', b.dataset.filter === filter));
+  renderCreatorsEditor();
+}
+
 function renderCreatorsEditor(){
   const wrap = document.getElementById('reportCreatorsList');
   if(!wrap) return;
+  // Filter by index rather than filtering reportDraft.creators directly,
+  // so `ci` below always stays the entry's real position in that array —
+  // every data-creator/data-set-type/data-remove-creator attribute (and
+  // all the index-based wiring in wireCreatorsEditorEvents) depends on
+  // that staying true even when only a subset of entries is on screen.
+  const indices = reportDraft.creators
+    .map((c, ci) => ci)
+    .filter(ci => reportCreatorsFilter === 'all' || (reportDraft.creators[ci].type === 'page' ? 'page' : 'creator') === reportCreatorsFilter);
+
   if(!reportDraft.creators.length){
     wrap.innerHTML = `<p style="color:var(--muted); font-size:13px; margin:4px 0 12px;">No creators or pages added yet.</p>`;
+  } else if(!indices.length){
+    wrap.innerHTML = `<p style="color:var(--muted); font-size:13px; margin:4px 0 12px;">No ${reportCreatorsFilter === 'creator' ? 'creators' : 'pages'} in this report yet.</p>`;
   } else {
-    wrap.innerHTML = reportDraft.creators.map((c, ci) => {
+    wrap.innerHTML = indices.map(ci => {
+      const c = reportDraft.creators[ci];
       const type = c.type === 'page' ? 'page' : 'creator';
       return `
       <div class="report-creator-box">
@@ -1369,7 +1432,11 @@ function wireCreatorsEditorEvents(){
     btn.addEventListener('click', () => {
       const [ci, newType] = btn.dataset.setType.split(':');
       reportDraft.creators[Number(ci)].type = newType;
-      renderCreatorsEditor();
+      // If the list is filtered to one type and this toggle just moved the
+      // entry to the other one, switching types would otherwise make the
+      // box disappear mid-edit — fall back to "All" so it stays in view.
+      if(reportCreatorsFilter !== 'all' && reportCreatorsFilter !== newType) setReportCreatorsFilter('all');
+      else renderCreatorsEditor();
     });
   });
 
