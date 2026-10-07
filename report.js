@@ -255,10 +255,14 @@ function renderStats(report, creators){
   const stats = [
     { val: creatorCount, lbl: creatorCount === 1 ? 'Creator' : 'Creators', filterType: 'creator' },
     { val: pageCount, lbl: pageCount === 1 ? 'Page' : 'Pages', filterType: 'page' },
-    { val: postsCount, lbl: postsCount === 1 ? 'Post' : 'Posts' },
+    // Skipped entirely when there are no posts yet, rather than showing
+    // "0 Posts" — a lot of reports are just a roster (page/creator list
+    // for a brand to review) with nothing posted yet, so that tile would
+    // read as a missing feature more than a real stat.
+    postsCount > 0 ? { val: postsCount, lbl: postsCount === 1 ? 'Post' : 'Posts' } : null,
     { val: platforms.size, lbl: platforms.size === 1 ? 'Platform' : 'Platforms' },
     { val: formatUpdatedDate(report.updatedAt), lbl: 'Last Updated' },
-  ];
+  ].filter(Boolean);
 
   document.getElementById('reportStats').innerHTML = stats.map(s => {
     if(!s.filterType){
@@ -509,6 +513,17 @@ function applyFilters(){
   } else {
     countLabel.textContent = '';
   }
+
+  // Search placeholder reflects whatever type is currently filtered to —
+  // "Search pages…" while the Pages tile is active, "Search creators…"
+  // otherwise (covers both "All" and the Creators filter itself).
+  const searchInputEl = document.getElementById('creatorSearch');
+  searchInputEl.placeholder = currentCreatorTypeFilter === 'page' ? 'Search pages…' : 'Search creators…';
+
+  // "Show all" only needs to appear once there's actually something to
+  // clear — a type filter active, a search typed in, or both.
+  const showAllBtn = document.getElementById('showAllBtn');
+  if(showAllBtn) showAllBtn.style.display = (currentCreatorTypeFilter !== 'all' || query) ? 'inline-flex' : 'none';
 }
 
 /* ---------------- CREATOR OVERVIEW MODAL ---------------- */
@@ -874,6 +889,14 @@ function renderReport(report){
 
   const searchInput = document.getElementById('creatorSearch');
   searchInput.addEventListener('input', () => applyFilters());
+
+  const showAllBtn = document.getElementById('showAllBtn');
+  showAllBtn?.addEventListener('click', () => {
+    currentCreatorTypeFilter = 'all';
+    searchInput.value = '';
+    renderStats(report, currentCreators);
+    applyFilters();
+  });
 }
 
 /* ---------------- HELP WIDGET (floating FAQ + Message Us) ----------------
