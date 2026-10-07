@@ -181,8 +181,10 @@ function renderModalSnapshot(t){
 }
 // Modal version of creatorMetaLine() — same followers/province info, shown
 // as chips (matching the Creator Snapshot chip styling below it) instead
-// of a plain text line, since the modal has the room for it.
+// of a plain text line, since the modal has the room for it. Gated on
+// type==='page', same reasoning as creatorMetaLine() below.
 function renderModalMeta(c){
+  if(c.type !== 'page') return '';
   const chips = [];
   if(c.followers) chips.push(`${escapeHtml(c.followers)} followers`);
   if(c.province) chips.push(escapeHtml(c.province));
@@ -193,8 +195,13 @@ function renderModalMeta(c){
 // Rates this page/creator charges per deliverable — entered manually per
 // report (see the Rates block in admin.js's report editor) so a brand
 // asking "what does this page charge for X" has an answer right in the
-// report instead of someone having to track it down separately.
+// report instead of someone having to track it down separately. Gated on
+// type==='page' — followers/province/rates are Page-only fields in the
+// admin editor, so a Creator entry that happens to have leftover values
+// in these fields (e.g. it was toggled from Page back to Creator) stays
+// hidden here too, matching what the admin UI shows for it.
 function renderModalRates(c){
+  if(c.type !== 'page') return '';
   const rates = Array.isArray(c.rates) ? c.rates.filter(r => r.deliverable || r.price) : [];
   if(!rates.length) return '';
   return `
@@ -354,8 +361,13 @@ function scheduleLiveRefresh(identifier, passcode){
 // Follower count + province, shown as a clean line under the name instead
 // of being typed into the name field itself (e.g. "6ixBuzz TV, 2.6 million
 // followers, Ontario" all crammed into one string) — only renders the
-// parts that are actually filled in on this creator.
+// parts that are actually filled in on this creator. Gated on
+// type==='page': these are Page-only fields in the admin editor (see
+// admin.js's renderPageFields()/renderCreatorFields()), so a Creator
+// entry never shows them here either, even if it has leftover values
+// from being toggled over from Page at some point.
 function creatorMetaLine(c){
+  if(c.type !== 'page') return '';
   const parts = [];
   if(c.followers) parts.push(`${escapeHtml(c.followers)} followers`);
   if(c.province) parts.push(escapeHtml(c.province));
