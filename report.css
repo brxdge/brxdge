@@ -249,6 +249,12 @@ html.dark-mode .report-header{
 }
 .report-search input::placeholder{ color:var(--muted); }
 .toolbar-count{ font-size:12.5px; color:var(--muted); white-space:nowrap; }
+.toolbar-show-all{
+  background:none; border:1px solid var(--panel-line); border-radius:100px; color:var(--text);
+  font-size:12.5px; font-weight:700; padding:7px 14px; cursor:pointer; white-space:nowrap;
+  transition:background 0.15s ease;
+}
+.toolbar-show-all:hover{ background:var(--ink-2); }
 
 /* ---------------- CREATOR GRID ---------------- */
 .report-creators-grid{
