@@ -960,6 +960,17 @@ function openCampaignModal(index){
    ============================================================ */
 const REPORT_PLATFORMS = ['Instagram','TikTok','YouTube','Twitter / X','Facebook','Snapchat','Twitch','LinkedIn','Pinterest','Threads','Other'];
 
+// Province/territory a page operates in — a dropdown instead of free text
+// since (per the team) it's often not obvious just from looking at the
+// page itself, so it's easy to mistype or skip entirely if left as a
+// blank field.
+const CANADIAN_PROVINCES = [
+  'Alberta','British Columbia','Manitoba','New Brunswick',
+  'Newfoundland and Labrador','Northwest Territories','Nova Scotia',
+  'Nunavut','Ontario','Prince Edward Island','Quebec','Saskatchewan',
+  'Yukon','National / Multiple',
+];
+
 // The working copy of whichever report is currently open in the modal —
 // edited in place by the creators editor below, then read back out (and
 // discarded on Cancel) when the form is submitted.
@@ -1136,7 +1147,7 @@ function openReportModal(index){
 
   renderCreatorsEditor();
   document.getElementById('addReportCreatorBtn').addEventListener('click', () => {
-    reportDraft.creators.push({ id: 'local_' + Math.random().toString(36).slice(2, 9), name: '', email: '', photo: '', profiles: [], posts: [] });
+    reportDraft.creators.push({ id: 'local_' + Math.random().toString(36).slice(2, 9), name: '', email: '', photo: '', followers: '', province: '', rates: [], profiles: [], posts: [] });
     renderCreatorsEditor();
   });
 
@@ -1166,6 +1177,9 @@ function openReportModal(index){
             name: (c.name || '').trim(),
             email: (c.email || '').trim(),
             photo: c.photo || '',
+            followers: (c.followers || '').trim(),
+            province: c.province || '',
+            rates: (c.rates || []).filter(r => (r.deliverable && r.deliverable.trim()) || (r.price && r.price.trim())),
             profiles: (c.profiles || []).filter(p => p.url && p.url.trim()),
             posts: (c.posts || []).filter(p => p.url && p.url.trim()),
           }))
@@ -1200,12 +1214,33 @@ function renderCreatorsEditor(){
           </select>
           <button type="button" class="btn btn-danger btn-sm" data-remove-creator="${ci}">Remove</button>
         </div>
-        <div class="field"><label>Name</label><input type="text" class="report-creator-name" data-creator="${ci}" value="${escapeHtml(c.name)}" placeholder="Creator name"></div>
+        <div class="field"><label>Page / Creator Name</label><input type="text" class="report-creator-name" data-creator="${ci}" value="${escapeHtml(c.name)}" placeholder="Page or creator name"></div>
+        <div class="report-link-row">
+          <div class="field" style="flex:1; margin-bottom:0;"><label>Follower Count</label><input type="text" class="report-creator-followers" data-creator="${ci}" value="${escapeHtml(c.followers)}" placeholder="e.g. 2.6M"></div>
+          <div class="field" style="flex:1; margin-bottom:0;">
+            <label>Province</label>
+            <select class="report-creator-province" data-creator="${ci}">
+              <option value="">Not specified</option>
+              ${CANADIAN_PROVINCES.map(p => `<option value="${p}" ${c.province===p?'selected':''}>${p}</option>`).join('')}
+            </select>
+          </div>
+        </div>
         <div class="field"><label>Email <span style="font-weight:400; color:var(--muted);">(matches this creator to their real analytics for the Live Performance panel)</span></label><input type="email" class="report-creator-email" data-creator="${ci}" value="${escapeHtml(c.email)}" placeholder="Must match their email in the talent roster"></div>
         <div class="field">
           <label>Photo</label>
           ${c.photo ? `<img class="table-logo" style="width:44px; height:44px; margin-bottom:6px;" src="${c.photo}">` : ''}
           <input type="file" class="report-creator-photo-file" data-creator="${ci}" accept="image/*">
+        </div>
+        <div class="report-links-block">
+          <label>Rates <span style="font-weight:400; color:var(--muted);">(what this page charges per deliverable — shown right on the report, so brands don't have to ask)</span></label>
+          ${(c.rates||[]).map((r, ri) => `
+            <div class="report-link-row">
+              <input type="text" class="report-rate-deliverable" data-creator="${ci}" data-idx="${ri}" placeholder="e.g. Instagram Reel" value="${escapeHtml(r.deliverable)}">
+              <input type="text" class="report-rate-price" data-creator="${ci}" data-idx="${ri}" placeholder="e.g. $500" value="${escapeHtml(r.price)}" style="flex:0 0 120px;">
+              <button type="button" class="btn btn-ghost btn-sm" data-remove-rate="${ci}:${ri}">&times;</button>
+            </div>
+          `).join('')}
+          <button type="button" class="btn btn-ghost btn-sm" data-add-rate="${ci}">+ Add Rate</button>
         </div>
         <div class="report-links-block">
           <label>Profile Links</label>
@@ -1290,11 +1325,23 @@ function wireCreatorsEditorEvents(){
       c.email = talent.email || c.email;
       c.photo = photoOrFallback(talent) || c.photo;
       c.profiles = (talent.socials || []).filter(s => s.url).map(s => ({ platform: s.platform || 'Other', url: s.url }));
+      // Same auto-fill idea for province: only applied when the roster's
+      // free-text `location` happens to exactly match one of our dropdown
+      // options, so a talent whose location is something unrelated (a
+      // city, "Remote", etc.) just leaves this for manual entry instead of
+      // filling in something wrong.
+      if(!c.province && CANADIAN_PROVINCES.includes(talent.location)) c.province = talent.location;
       renderCreatorsEditor();
     });
   });
   wrap.querySelectorAll('.report-creator-name').forEach(inp => {
     inp.addEventListener('input', (e) => { reportDraft.creators[Number(e.target.dataset.creator)].name = e.target.value; });
+  });
+  wrap.querySelectorAll('.report-creator-followers').forEach(inp => {
+    inp.addEventListener('input', (e) => { reportDraft.creators[Number(e.target.dataset.creator)].followers = e.target.value; });
+  });
+  wrap.querySelectorAll('.report-creator-province').forEach(sel => {
+    sel.addEventListener('change', (e) => { reportDraft.creators[Number(e.target.dataset.creator)].province = e.target.value; });
   });
   wrap.querySelectorAll('.report-creator-email').forEach(inp => {
     inp.addEventListener('input', (e) => { reportDraft.creators[Number(e.target.dataset.creator)].email = e.target.value; });
@@ -1316,6 +1363,31 @@ function wireCreatorsEditorEvents(){
     btn.addEventListener('click', () => {
       reportDraft.creators.splice(Number(btn.dataset.removeCreator), 1);
       renderCreatorsEditor();
+    });
+  });
+  wrap.querySelectorAll('[data-add-rate]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const ci = Number(btn.dataset.addRate);
+      if(!reportDraft.creators[ci].rates) reportDraft.creators[ci].rates = [];
+      reportDraft.creators[ci].rates.push({ deliverable: '', price: '' });
+      renderCreatorsEditor();
+    });
+  });
+  wrap.querySelectorAll('[data-remove-rate]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const [ci, ri] = btn.dataset.removeRate.split(':').map(Number);
+      reportDraft.creators[ci].rates.splice(ri, 1);
+      renderCreatorsEditor();
+    });
+  });
+  wrap.querySelectorAll('.report-rate-deliverable').forEach(inp => {
+    inp.addEventListener('input', (e) => {
+      reportDraft.creators[Number(e.target.dataset.creator)].rates[Number(e.target.dataset.idx)].deliverable = e.target.value;
+    });
+  });
+  wrap.querySelectorAll('.report-rate-price').forEach(inp => {
+    inp.addEventListener('input', (e) => {
+      reportDraft.creators[Number(e.target.dataset.creator)].rates[Number(e.target.dataset.idx)].price = e.target.value;
     });
   });
   wrap.querySelectorAll('[data-add-profile]').forEach(btn => {
