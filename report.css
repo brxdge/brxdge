@@ -229,6 +229,15 @@ html.dark-mode .report-header{
 .report-stat .rs-val{ font-family:'Bricolage Grotesque', sans-serif; font-size:22px; font-weight:800; line-height:1; }
 .report-stat .rs-lbl{ font-size:11px; text-transform:uppercase; letter-spacing:0.05em; color:var(--muted); font-weight:700; margin-top:7px; }
 
+/* The Creators/Pages tiles double as filter buttons (see renderStats() in
+   report.js) — reset button chrome but keep the exact same look as the
+   plain stat tiles until hovered/active, so the strip doesn't look mixed. */
+.report-stat-btn{ font:inherit; color:inherit; text-align:left; cursor:pointer; }
+.report-stat-btn:focus-visible{ outline:2px solid var(--muted); outline-offset:2px; }
+.report-stat-btn.report-stat-active{ background:var(--accent); border-color:var(--accent); }
+.report-stat-btn.report-stat-active .rs-val,
+.report-stat-btn.report-stat-active .rs-lbl{ color:var(--on-accent); }
+
 /* ---------------- TOOLBAR ---------------- */
 .report-toolbar{ display:flex; align-items:center; justify-content:space-between; gap:14px; margin-bottom:18px; flex-wrap:wrap; }
 .report-search{
@@ -255,7 +264,19 @@ html.dark-mode .report-header{
 }
 .creator-card:hover{ border-color:var(--muted); transform:translateY(-2px); }
 .creator-card-head{ display:flex; align-items:center; gap:12px; }
-.creator-photo{ width:52px; height:52px; border-radius:50%; object-fit:cover; background:var(--avatar-bg); flex-shrink:0; }
+.creator-photo{ width:52px; height:52px; border-radius:50%; object-fit:cover; background:var(--avatar-bg); flex-shrink:0; display:block; }
+
+/* The photo is also a button that opens the same overview popup as the
+   name (see .creator-name-link below + wireCreatorModal() in report.js) —
+   reset button chrome, keep the circular photo's exact look, just add a
+   hover/focus cue so it reads as clickable. */
+.creator-photo-link{
+  display:inline-block; background:none; border:none; padding:0; margin:0; line-height:0;
+  border-radius:50%; cursor:pointer; flex-shrink:0; transition:opacity 0.15s ease;
+}
+.creator-photo-link:hover{ opacity:0.75; }
+.creator-photo-link:focus-visible{ outline:2px solid var(--muted); outline-offset:3px; }
+
 .creator-name{ font-size:16.5px; font-weight:700; }
 
 /* Creator name is now a button that opens the overview popup (see
