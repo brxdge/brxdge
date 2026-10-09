@@ -42,6 +42,16 @@ app.set('trust proxy', 1);
 
 const YOUTUBE_API_KEY = process.env.YOUTUBE_API_KEY;
 
+// Meta Graph API credentials for the Instagram follower-count auto-fetch
+// (see /api/instagram-follower-count below). Both come from a Business or
+// Creator Instagram account brxdge itself controls, connected through a
+// Meta developer app — see IG_API_SETUP.md for the one-time setup. Until
+// both are set, the auto-fetch button in admin.js just shows a friendly
+// "not set up yet" error and the Follower Count field keeps working as a
+// normal manual text field, same as before this existed.
+const IG_BUSINESS_ACCOUNT_ID = process.env.IG_BUSINESS_ACCOUNT_ID;
+const IG_ACCESS_TOKEN = process.env.IG_ACCESS_TOKEN;
+
 // Email notification settings — sent via Resend's HTTP API (see the
 // CONTACT FORM MESSAGES section below for why this replaced nodemailer/
 // Gmail: Railway couldn't reliably reach Gmail's SMTP servers, but a
@@ -236,6 +246,22 @@ const TALENT_HTML_PATH = path.join(__dirname, '..', 'talent.html');
 app.get('/talent', (req, res) => {
   res.set('Cache-Control', 'no-cache');
   res.sendFile(TALENT_HTML_PATH);
+});
+
+// Same clean-URL treatment as CLEAN_SECTION_ROUTES above, for the two
+// standalone legal pages (added so brxdge.ca has live Terms/Privacy pages
+// — a precondition for TikTok's developer app review, which requires both
+// linked from the site without opening a menu; see the footer on every
+// page). Each is its own physical file, not a section of index.html.
+const TERMS_HTML_PATH = path.join(__dirname, '..', 'terms.html');
+const PRIVACY_HTML_PATH = path.join(__dirname, '..', 'privacy.html');
+app.get('/terms', (req, res) => {
+  res.set('Cache-Control', 'no-cache');
+  res.sendFile(TERMS_HTML_PATH);
+});
+app.get('/privacy', (req, res) => {
+  res.set('Cache-Control', 'no-cache');
+  res.sendFile(PRIVACY_HTML_PATH);
 });
 
 // Anything that already linked to the old *.html forms (an old bookmark, a
@@ -1127,12 +1153,29 @@ app.get('/api/youtube-latest', async (req, res) => {
 
     const channelId = await resolveChannelId(channelUrl);
 
+    // snippet + statistics pulled in the same call as contentDetails (which
+    // was already being fetched for the uploads playlist id below) — no
+    // extra request needed to also hand back the channel's real avatar,
+    // name, and subscriber count for report.js's YouTube platform preview.
     const channelRes = await fetch(
-      `https://www.googleapis.com/youtube/v3/channels?part=contentDetails&id=${channelId}&key=${YOUTUBE_API_KEY}`
+      `https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics,contentDetails&id=${channelId}&key=${YOUTUBE_API_KEY}`
     );
     const channelData = await channelRes.json();
-    const uploadsPlaylistId = channelData.items?.[0]?.contentDetails?.relatedPlaylists?.uploads;
+    const channelItem = channelData.items?.[0];
+    const uploadsPlaylistId = channelItem?.contentDetails?.relatedPlaylists?.uploads;
     if (!uploadsPlaylistId) throw new Error('Could not find uploads playlist for this channel');
+
+    // A channel owner can hide their subscriber count — when they do,
+    // YouTube still returns a (meaningless) number alongside
+    // hiddenSubscriberCount: true, so that flag has to be checked rather
+    // than just trusting subscriberCount is present.
+    const rawSubs = channelItem.statistics?.hiddenSubscriberCount ? null : parseInt(channelItem.statistics?.subscriberCount, 10);
+    const channel = {
+      title: channelItem.snippet?.title || '',
+      thumbnail: channelItem.snippet?.thumbnails?.medium?.url || channelItem.snippet?.thumbnails?.default?.url || '',
+      subscriberCount: Number.isFinite(rawSubs) ? rawSubs : null,
+      subscriberCountLabel: Number.isFinite(rawSubs) ? formatCount(rawSubs) : null,
+    };
 
     const playlistRes = await fetch(
       `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=${maxResults}&playlistId=${uploadsPlaylistId}&key=${YOUTUBE_API_KEY}`
@@ -1174,7 +1217,7 @@ app.get('/api/youtube-latest', async (req, res) => {
       }
     }
 
-    res.json({ posts, stats });
+    res.json({ channel, posts, stats });
   } catch (err) {
     console.error('youtube-latest error:', err);
     res.status(500).json({ error: 'Failed to fetch latest YouTube videos' });
@@ -1241,6 +1284,72 @@ app.get('/api/youtube-video-stats', async (req, res) => {
   } catch (err) {
     console.error('youtube-video-stats error:', err);
     res.status(500).json({ error: 'Failed to fetch video stats' });
+  }
+});
+
+// GET /api/instagram-follower-count?username=<handle, no @> — the "Auto-
+// fetch" button next to a Page's Follower Count field in admin.js's report
+// editor. Uses Meta's official Instagram Graph API "Business Discovery"
+// endpoint, which is the ONLY Meta-sanctioned way to read another public
+// account's stats with zero login/cooperation from that account — see the
+// Instagram-auto-fetch discussion with Isaac for why this was built instead
+// of scraping instagram.com directly: scraping public profile pages still
+// technically works, but breaks Instagram's Terms of Service and is an
+// ongoing maintenance/reliability liability (rate limits, CAPTCHAs, markup
+// changes), where this is a stable, documented API call.
+//
+// Two real limitations of this approach, both surfaced here as a clear
+// `error` message rather than a confusing failure:
+//   1. Business Discovery only works when the TARGET account (the one
+//      being looked up) is ITSELF set up as a Business or Creator account.
+//      A personal Instagram account returns an error — the Follower Count
+//      field stays a normal manual input for exactly this reason.
+//   2. It's called on brxdge's OWN connected Business/Creator account's
+//      credentials (IG_BUSINESS_ACCOUNT_ID + IG_ACCESS_TOKEN above) — Meta
+//      requires a real Business/Creator account to be the one asking. The
+//      access token is long-lived but Meta still expires it roughly every
+//      60 days, so this will eventually need a fresh token — see
+//      IG_API_SETUP.md for how to generate one.
+// requireAuth-gated (unlike the public YouTube/TikTok lookups above) since
+// this spends brxdge's own Graph API quota per call, not a general-purpose
+// public utility.
+app.get('/api/instagram-follower-count', requireAuth, async (req, res) => {
+  try {
+    const { username } = req.query;
+    if (!username) return res.status(400).json({ error: 'username is required' });
+    if (!IG_BUSINESS_ACCOUNT_ID || !IG_ACCESS_TOKEN) {
+      return res.status(500).json({ error: "Instagram auto-fetch isn't set up on the server yet (see IG_API_SETUP.md) — just enter the follower count by hand for now." });
+    }
+
+    const handle = username.trim().replace(/^@/, '');
+    if (!handle) return res.status(400).json({ error: 'username is required' });
+
+    const url = `https://graph.facebook.com/v21.0/${IG_BUSINESS_ACCOUNT_ID}` +
+      `?fields=${encodeURIComponent(`business_discovery.username(${handle}){followers_count,username}`)}` +
+      `&access_token=${encodeURIComponent(IG_ACCESS_TOKEN)}`;
+    const igRes = await fetch(url);
+    const data = await igRes.json();
+
+    if (data.error) {
+      // Meta's own error message already explains what went wrong (private/
+      // personal account, username not found, expired token, etc.) in
+      // plain English — passed straight through rather than re-guessed.
+      return res.status(404).json({ error: data.error.message || `Could not look up @${handle} on Instagram.` });
+    }
+
+    const followers = data.business_discovery && data.business_discovery.followers_count;
+    if (followers === undefined || followers === null) {
+      return res.status(404).json({ error: `Instagram didn't return a follower count for @${handle} — it may not be a Business/Creator account.` });
+    }
+
+    res.json({
+      followers,
+      followersLabel: formatCount(followers),
+      username: data.business_discovery.username || handle,
+    });
+  } catch (err) {
+    console.error('instagram-follower-count error:', err);
+    res.status(500).json({ error: 'Failed to fetch Instagram follower count' });
   }
 });
 
