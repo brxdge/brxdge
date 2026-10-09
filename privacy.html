@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Privacy Policy | BRXDGE</title>
+<meta name="description" content="How BRXDGE collects, uses, and protects personal information across brxdge.ca, our talent roster, brand campaign reports, and the third-party platforms we connect to.">
+<meta name="robots" content="index, follow">
+<link rel="canonical" href="https://brxdge.ca/privacy">
+<meta name="theme-color" content="#0C0C0C">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="BRXDGE">
+<meta property="og:title" content="Privacy Policy | BRXDGE">
+<meta property="og:description" content="How BRXDGE collects, uses, and protects personal information across brxdge.ca.">
+<meta property="og:url" content="https://brxdge.ca/privacy">
+<meta property="og:image" content="https://brxdge.ca/brxdge.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Privacy Policy | BRXDGE">
+<meta name="twitter:description" content="How BRXDGE collects, uses, and protects personal information across brxdge.ca.">
+<meta name="twitter:image" content="https://brxdge.ca/brxdge.png">
+
+<link rel="icon" type="image/x-icon" href="favicon.ico">
+<link rel="icon" type="image/png" sizes="192x192" href="favicon-192.png">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,700;12..96,800;12..96,900&family=Inter:wght@400;500;600;700;800;900&family=Space+Mono:wght@400;700&family=Arimo:wght@400;700;800&family=Noto+Sans+Georgian:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=76">
+
+<!-- Applied before first paint, same localStorage key + class as the rest
+     of the site (see script.js's initTheme), so this page never flashes
+     the wrong theme and stays in sync if the visitor already chose one
+     elsewhere on brxdge.ca. This page intentionally does NOT load the
+     rest of script.js (nav dropdowns, reveal animations, FAQ popup, etc.)
+     — none of that applies to a static legal page, so it stays light and
+     has nothing extra that could throw a console error here. -->
+<script>
+  (function () {
+    try {
+      var saved = localStorage.getItem('brxdge-theme');
+      var wantsDark = saved !== 'light';
+      if (wantsDark) document.documentElement.classList.add('dark-mode');
+    } catch (e) {
+      /* storage unavailable — still default to the brand's dark theme */
+      document.documentElement.classList.add('dark-mode');
+    }
+  })();
+</script>
+
+<style>
+  /* Scoped to this page only — a simple static header (logo + back link +
+     theme toggle) standing in for the full interactive navbar, which pulls
+     in nav-talents cast state, a mobile tabbar, and other machinery this
+     single static page has no use for. */
+  .legal-header{
+    max-width: 1180px; margin: 0 auto; padding: 28px 28px 0;
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  }
+  .legal-logo{ display: inline-flex; align-items: center; gap: 10px; text-decoration: none; color: var(--text); }
+  .legal-logo .brand-mark{ width: 30px; height: 30px; }
+  .legal-logo span{ font-family: 'Bricolage Grotesque', sans-serif; font-weight: 800; font-size: 16px; letter-spacing: 0.02em; }
+  .legal-header-actions{ display: flex; align-items: center; gap: 16px; }
+  .legal-back-link{ font-size: 12.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); text-decoration: none; }
+  .legal-back-link:hover{ color: var(--text); }
+  .legal-main{ max-width: 1180px; margin: 0 auto; padding: 56px 28px 90px; }
+  .legal-doc{ max-width: 740px; }
+  .legal-doc h1{ font-family: 'Bricolage Grotesque', sans-serif; font-weight: 800; font-size: clamp(28px, 4.5vw, 42px); line-height: 1.15; letter-spacing: -0.01em; margin: 0 0 10px; text-transform: none; }
+  .legal-byline{ color: var(--muted); font-size: 14px; margin: 0 0 40px; text-transform: none; }
+  .legal-body{ font-size: 16px; line-height: 1.75; color: var(--text); text-transform: none; }
+  .legal-body p{ margin: 0 0 20px; }
+  .legal-body ul{ margin: 0 0 20px; padding-left: 22px; }
+  .legal-body li{ margin: 0 0 10px; }
+  .legal-body a{ color: var(--text); }
+  .legal-body h3{ font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 20px; letter-spacing: -0.01em; color: var(--text); margin: 40px 0 14px; text-transform: none; }
+  .legal-body h3:first-of-type{ margin-top: 0; }
+  .legal-note{ font-size: 13.5px; color: var(--muted); border-left: 2px solid var(--panel-line); padding-left: 16px; margin: 0 0 36px; }
+  @media (max-width: 640px){
+    .legal-header{ padding: 20px 20px 0; }
+    .legal-header-actions{ gap: 10px; }
+    .legal-back-link{ display: none; }
+    .legal-main{ padding: 40px 20px 70px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="legal-header">
+  <a href="/home" class="legal-logo" aria-label="BRXDGE, back to home">
+    <svg class="brand-mark" viewBox="0 0 100 100" aria-hidden="true">
+      <rect x="4" y="4" width="92" height="92" rx="20" fill="#0C0C0C" stroke="#2E2E2E" stroke-width="1"/>
+      <path d="M 16 66 Q 50 40 84 66" fill="none" stroke="url(#gradMarkLegalPriv)" stroke-width="3"/>
+      <line x1="26" y1="60" x2="26" y2="66" stroke="#808080" stroke-width="1.4"/>
+      <line x1="38" y1="51" x2="38" y2="66" stroke="#8C8C8C" stroke-width="1.4"/>
+      <line x1="50" y1="46" x2="50" y2="66" stroke="#9A9A9A" stroke-width="1.4"/>
+      <line x1="62" y1="51" x2="62" y2="66" stroke="#8C8C8C" stroke-width="1.4"/>
+      <line x1="74" y1="60" x2="74" y2="66" stroke="#808080" stroke-width="1.4"/>
+      <defs>
+        <linearGradient id="gradMarkLegalPriv" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#F0F0F0"/><stop offset="50%" stop-color="#8A8A8A"/><stop offset="100%" stop-color="#F0F0F0"/>
+        </linearGradient>
+      </defs>
+    </svg>
+    <span>BRXDGE</span>
+  </a>
+  <div class="legal-header-actions">
+    <a href="/home" class="legal-back-link">Back to brxdge.ca</a>
+    <button class="theme-switch" id="themeToggle" aria-label="Toggle dark mode" role="switch" aria-checked="false" type="button">
+      <svg class="ts-icon ts-icon-sun" width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="5" stroke="currentColor" stroke-width="2"/><path d="M12 2v2.5M12 19.5V22M4.2 4.2l1.8 1.8M18 18l1.8 1.8M2 12h2.5M19.5 12H22M4.2 19.8l1.8-1.8M18 6l1.8-1.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <svg class="ts-icon ts-icon-moon" width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+      <span class="theme-switch-knob" aria-hidden="true"></span>
+    </button>
+  </div>
+</header>
+
+<main class="legal-main">
+  <div class="legal-doc">
+    <h1>Privacy Policy</h1>
+    <p class="legal-byline">Last updated: October 9, 2026</p>
+
+    <div class="legal-body">
+      <p>BRXDGE ("BRXDGE," "we," "us," or "our") is a Canadian talent management agency operating brxdge.ca. This policy explains what personal information we collect through the site, why we collect it, who we share it with, and the choices you have.</p>
+      <p>This policy covers brxdge.ca and the services run from it, including the public site, talent profiles, brand contact requests, and private campaign reports. It does not cover third-party sites or apps we link to or embed content from (TikTok, Instagram, YouTube, and similar), which have their own privacy policies.</p>
+
+      <h3>Who this applies to</h3>
+      <p>Depending on how you interact with BRXDGE, you may be a <strong>site visitor</strong> browsing our public talent roster, a <strong>brand representative</strong> who submits a contact form or receives a campaign report link, a <strong>creator or page</strong> represented by BRXDGE whose profile appears on the site, or a <strong>BRXDGE staff member</strong> with an internal manager login.</p>
+
+      <h3>Information we collect</h3>
+      <p><strong>From talent and pages we represent:</strong> name, niche/category, gender (optional), profile and cover photos, bio, general location, booking availability, content formats, social platform links, follower/engagement statistics, sample posts, and client testimonials. This information is provided by the talent or their representative when they join the roster, and is displayed publicly on brxdge.ca as part of their media kit.</p>
+      <p><strong>From brands and site visitors:</strong> when you use our contact form, we collect your name, email address, your message, and (if relevant) which talent you're inquiring about. We use this solely to respond to your inquiry and to connect you with the right creator.</p>
+      <p><strong>Campaign reports:</strong> if you're a brand we've worked with, we may send you a private link to a campaign report summarizing which creators posted for your campaign and the content they produced. These links use an unguessable address and, in some cases, a one-time access code. We don't require an account to view one, and we don't track who opens it beyond standard server logs.</p>
+      <p><strong>Browser storage:</strong> brxdge.ca stores two small pieces of information in your browser's local storage, never on our servers unless you act on them: your light/dark theme preference, and, if you're a brand building a campaign brief, the list of creators you've added to your "cast" before you submit a request. Neither is a cookie, neither is used for tracking or advertising, and both stay on your device until you clear your browser data or submit the campaign brief.</p>
+      <p><strong>Server logs:</strong> like most web hosts, our hosting provider keeps standard technical logs (IP address, browser type, pages requested, timestamps) for security and troubleshooting. We don't use these for tracking or marketing.</p>
+      <p><strong>Staff accounts:</strong> BRXDGE managers who administer the site sign in with a username and password. Passwords are stored as salted cryptographic hashes — we never store or can see a staff member's plain-text password. These accounts are created internally by BRXDGE and aren't open for public sign-up.</p>
+
+      <h3>How we use information</h3>
+      <ul>
+        <li>To showcase represented talent to prospective brand partners.</li>
+        <li>To respond to contact form submissions and booking inquiries.</li>
+        <li>To build and share private campaign performance reports with the brands we work with.</li>
+        <li>To operate, secure, and improve brxdge.ca.</li>
+        <li>To meet legal, accounting, or regulatory obligations.</li>
+      </ul>
+      <p>We do not sell personal information, and we do not use it for third-party advertising. brxdge.ca does not currently run any analytics or advertising trackers.</p>
+
+      <h3>Who we share information with</h3>
+      <p>We share information only as needed to run the service, with the following categories of service providers, each bound by their own privacy and data-processing terms:</p>
+      <ul>
+        <li><strong>Email delivery</strong> (Resend) — to send us a notification when you submit the contact form.</li>
+        <li><strong>YouTube Data API (Google)</strong> — to pull public channel statistics and recent uploads for a creator's media kit, using only publicly available channel data.</li>
+        <li><strong>Meta Graph API / oEmbed (Instagram)</strong> and <strong>TikTok's official embed service</strong> — to display public post and profile previews, and, where a creator's own connected Instagram Business account authorizes it, to look up public follower counts.</li>
+        <li><strong>Hosting infrastructure</strong> (Railway) — to run brxdge.ca and store the information described above.</li>
+      </ul>
+      <p>We may also disclose information if required by law, to protect our rights, or in connection with a business transition such as a merger or sale of assets, in which case this policy would continue to apply to your information under the new owner.</p>
+
+      <h3>International data transfers</h3>
+      <p>Some of the service providers above operate infrastructure outside Canada, including in the United States. Where that happens, your information may be processed in a jurisdiction with different privacy laws than Canada's. We select providers that maintain appropriate safeguards for the data they process on our behalf.</p>
+
+      <h3>Data retention</h3>
+      <p>We keep talent profile information for as long as BRXDGE represents that talent, and contact form messages for as long as reasonably needed to handle the inquiry and keep a record of it. You can ask us to delete information that identifies you at any time, as described below.</p>
+
+      <h3>Your rights and choices</h3>
+      <p>You can ask us to access, correct, or delete the personal information we hold about you, or ask questions about how it's used, by contacting us at the email below. If you're a creator represented by BRXDGE, you can also request updates to your profile at any time through your usual point of contact at the agency. We'll respond to reasonable requests within a reasonable timeframe.</p>
+
+      <h3>Security</h3>
+      <p>We use reasonable technical and organizational measures to protect the information we hold, including encrypted connections (HTTPS) and hashed staff passwords. No method of transmission or storage is completely secure, and we can't guarantee absolute security.</p>
+
+      <h3>Children's privacy</h3>
+      <p>brxdge.ca is intended for brands, creators, and other adults in the talent management industry, and is not directed at children. We don't knowingly collect personal information from children under 13 (or the applicable age of digital consent in your jurisdiction). If you believe a child has provided us with personal information, please contact us and we'll remove it.</p>
+
+      <h3>Changes to this policy</h3>
+      <p>We may update this policy from time to time as BRXDGE's services or legal obligations change. We'll update the "Last updated" date above when we do. Significant changes will be reflected here before they take effect.</p>
+
+      <h3>Contact us</h3>
+      <p>Questions about this policy, or requests about your personal information, can be sent to <a href="mailto:hello@brxdge.ca">hello@brxdge.ca</a>.</p>
+
+      <p class="legal-note">This policy is a plain-language summary of our privacy practices and is not a substitute for independent legal advice. If you have specific legal requirements for your business, we recommend having this reviewed by a lawyer licensed in your province.</p>
+    </div>
+  </div>
+</main>
+
+<footer class="tr-footer">
+  <div class="wrap footer-grid">
+    <div class="brand">
+      <svg class="brand-mark" width="32" height="32" viewBox="0 0 100 100">
+        <rect x="4" y="4" width="92" height="92" rx="20" fill="#0C0C0C" stroke="#2E2E2E" stroke-width="1"/>
+        <path d="M 16 66 Q 50 40 84 66" fill="none" stroke="url(#gradMark2PrivFoot)" stroke-width="3"/>
+        <line x1="26" y1="60" x2="26" y2="66" stroke="#808080" stroke-width="1.4"/>
+        <line x1="38" y1="51" x2="38" y2="66" stroke="#8C8C8C" stroke-width="1.4"/>
+        <line x1="50" y1="46" x2="50" y2="66" stroke="#9A9A9A" stroke-width="1.4"/>
+        <line x1="62" y1="51" x2="62" y2="66" stroke="#8C8C8C" stroke-width="1.4"/>
+        <line x1="74" y1="60" x2="74" y2="66" stroke="#808080" stroke-width="1.4"/>
+        <defs>
+          <linearGradient id="gradMark2PrivFoot" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#F0F0F0"/><stop offset="50%" stop-color="#8A8A8A"/><stop offset="100%" stop-color="#F0F0F0"/>
+          </linearGradient>
+        </defs>
+      </svg>
+      <span class="brand-name">BRXDGE</span>
+    </div>
+    <div class="footer-links">
+      <a href="/home">Home</a><a href="/about">About</a><a href="/talent">Talent</a>
+      <a href="/services">Services</a><a href="/contact">Contact</a>
+    </div>
+  </div>
+  <p class="fineprint wrap">© 2026 BRXDGE. Brxdge to possibilities. <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> <a href="admin.html" class="footer-admin-link">Manager Login</a></p>
+</footer>
+
+<script>
+  // Minimal, self-contained toggle — mirrors script.js's initTheme() exactly
+  // (same storage key, same class) but doesn't depend on loading script.js.
+  (function () {
+    var root = document.documentElement;
+    var toggle = document.getElementById('themeToggle');
+    function sync() {
+      toggle.setAttribute('aria-checked', root.classList.contains('dark-mode') ? 'true' : 'false');
+    }
+    sync();
+    toggle.addEventListener('click', function () {
+      var isDark = root.classList.toggle('dark-mode');
+      toggle.setAttribute('aria-checked', isDark ? 'true' : 'false');
+      try { localStorage.setItem('brxdge-theme', isDark ? 'dark' : 'light'); } catch (e) { /* ignore */ }
+    });
+  })();
+</script>
+</body>
+</html>
