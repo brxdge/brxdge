@@ -1233,40 +1233,50 @@ function openReportModal(index){
   });
 }
 
-// Pulls the @handle out of this page's Instagram profile link, if it has
-// one — that's what gets sent to /api/instagram-follower-count (see the
-// Auto-fetch button in renderPageFields() below). Returns null when there's
-// no Instagram link yet, which the button's click handler turns into a
-// "add an Instagram profile link first" toast instead of a server round trip.
-function instagramUsernameFromProfiles(profiles){
-  const ig = (profiles || []).find(p => p.platform === 'Instagram' && (p.url || '').trim());
-  if(!ig) return null;
-  const m = String(ig.url).match(/instagram\.com\/([^/?#]+)/i);
-  return m ? m[1] : null;
+// Profile Links block, shared by both renderPageFields() and
+// renderCreatorFields() below — a page/creator can have several social
+// profiles, and each one now carries its OWN follower/subscriber count
+// (used to be a single follower count per page, which couldn't represent
+// someone with, say, 4.9M on Instagram and 91K on YouTube at once). The
+// count shows right on that profile's badge on the report card, so a
+// brand sees it with no click — see platformBadge() usage in
+// renderCreatorCards() in report.js.
+function renderProfileLinksBlock(c, ci){
+  return `
+    <div class="report-links-block">
+      <label>Profile Links <span style="font-weight:400; color:var(--muted);">(follower/subscriber count shown right on the badge on the report — no click needed)</span></label>
+      ${(c.profiles||[]).map((p, pi) => `
+        <div class="report-link-row">
+          <select class="report-profile-platform" data-creator="${ci}" data-idx="${pi}">
+            ${REPORT_PLATFORMS.map(pl => `<option value="${pl}" ${p.platform===pl?'selected':''}>${pl}</option>`).join('')}
+          </select>
+          <input type="text" class="report-profile-url" data-creator="${ci}" data-idx="${pi}" placeholder="https://instagram.com/..." value="${escapeHtml(p.url)}">
+          <button type="button" class="btn btn-ghost btn-sm" data-remove-profile="${ci}:${pi}">&times;</button>
+        </div>
+        <div class="report-link-row" style="margin-top:-6px;">
+          <input type="text" class="report-profile-followers" data-creator="${ci}" data-idx="${pi}" placeholder="Followers/subscribers, e.g. 4.9M" value="${escapeHtml(p.followers)}" style="flex:1;">
+          ${p.platform === 'Instagram' ? `<button type="button" class="btn btn-ghost btn-sm" data-autofetch-profile-followers="${ci}:${pi}" title="Pulls the current follower count from Instagram — only works when the linked account is set up as a Business/Creator account">Auto-fetch</button>` : ''}
+          ${p.platform === 'YouTube' ? `<button type="button" class="btn btn-ghost btn-sm" data-autofetch-profile-followers="${ci}:${pi}" title="Pulls the current subscriber count from YouTube">Auto-fetch</button>` : ''}
+        </div>
+      `).join('')}
+      <button type="button" class="btn btn-ghost btn-sm" data-add-profile="${ci}">+ Add Profile Link</button>
+    </div>
+  `;
 }
 
 // "Page" entries (a brand-facing page, not necessarily anyone on your
-// roster) get a lean field set: name, follower count, province, rates,
-// and a profile link — no email/photo/roster-matching, since a page
-// isn't a person you're tracking live analytics for.
+// roster) get a lean field set: name, province, rates, and profile
+// links — no email/photo/roster-matching, since a page isn't a person
+// you're tracking live analytics for.
 function renderPageFields(c, ci){
   return `
     <div class="field"><label>Page Name</label><input type="text" class="report-creator-name" data-creator="${ci}" value="${escapeHtml(c.name)}" placeholder="Page name"></div>
-    <div class="report-link-row">
-      <div class="field" style="flex:1; margin-bottom:0;">
-        <label>Follower Count</label>
-        <div class="report-link-row" style="margin-bottom:0;">
-          <input type="text" class="report-creator-followers" data-creator="${ci}" value="${escapeHtml(c.followers)}" placeholder="e.g. 2.6M">
-          <button type="button" class="btn btn-ghost btn-sm" data-autofetch-followers="${ci}" title="Pulls the current follower count from Instagram — only works when the linked account is set up as a Business/Creator account; add an Instagram profile link below first">Auto-fetch</button>
-        </div>
-      </div>
-      <div class="field" style="flex:1; margin-bottom:0;">
-        <label>Province</label>
-        <select class="report-creator-province" data-creator="${ci}">
-          <option value="">Not specified</option>
-          ${CANADIAN_PROVINCES.map(p => `<option value="${p}" ${c.province===p?'selected':''}>${p}</option>`).join('')}
-        </select>
-      </div>
+    <div class="field">
+      <label>Province <span style="font-weight:400; color:var(--muted);">(optional)</span></label>
+      <select class="report-creator-province" data-creator="${ci}">
+        <option value="">Not specified</option>
+        ${CANADIAN_PROVINCES.map(p => `<option value="${p}" ${c.province===p?'selected':''}>${p}</option>`).join('')}
+      </select>
     </div>
     <div class="report-links-block">
       <label>Rates <span style="font-weight:400; color:var(--muted);">(what this page charges per deliverable — shown right on the report, so brands don't have to ask)</span></label>
@@ -1279,19 +1289,7 @@ function renderPageFields(c, ci){
       `).join('')}
       <button type="button" class="btn btn-ghost btn-sm" data-add-rate="${ci}">+ Add Rate</button>
     </div>
-    <div class="report-links-block">
-      <label>Profile Links</label>
-      ${(c.profiles||[]).map((p, pi) => `
-        <div class="report-link-row">
-          <select class="report-profile-platform" data-creator="${ci}" data-idx="${pi}">
-            ${REPORT_PLATFORMS.map(pl => `<option value="${pl}" ${p.platform===pl?'selected':''}>${pl}</option>`).join('')}
-          </select>
-          <input type="text" class="report-profile-url" data-creator="${ci}" data-idx="${pi}" placeholder="https://instagram.com/..." value="${escapeHtml(p.url)}">
-          <button type="button" class="btn btn-ghost btn-sm" data-remove-profile="${ci}:${pi}">&times;</button>
-        </div>
-      `).join('')}
-      <button type="button" class="btn btn-ghost btn-sm" data-add-profile="${ci}">+ Add Profile Link</button>
-    </div>
+    ${renderProfileLinksBlock(c, ci)}
   `;
 }
 
@@ -1314,21 +1312,12 @@ function renderCreatorFields(c, ci){
       ${c.photo ? `<img class="table-logo" style="width:44px; height:44px; margin-bottom:6px;" src="${c.photo}">` : ''}
       <input type="file" class="report-creator-photo-file" data-creator="${ci}" accept="image/*">
     </div>
-    <div class="report-link-row">
-      <div class="field" style="flex:1; margin-bottom:0;">
-        <label>Follower Count <span style="font-weight:400; color:var(--muted);">(shown right on the report card, next to their name)</span></label>
-        <div class="report-link-row" style="margin-bottom:0;">
-          <input type="text" class="report-creator-followers" data-creator="${ci}" value="${escapeHtml(c.followers)}" placeholder="e.g. 2.6M">
-          <button type="button" class="btn btn-ghost btn-sm" data-autofetch-followers="${ci}" title="Pulls the current follower count from Instagram — only works when the linked account is set up as a Business/Creator account; add an Instagram profile link below first">Auto-fetch</button>
-        </div>
-      </div>
-      <div class="field" style="flex:1; margin-bottom:0;">
-        <label>Province <span style="font-weight:400; color:var(--muted);">(optional)</span></label>
-        <select class="report-creator-province" data-creator="${ci}">
-          <option value="">Not specified</option>
-          ${CANADIAN_PROVINCES.map(p => `<option value="${p}" ${c.province===p?'selected':''}>${p}</option>`).join('')}
-        </select>
-      </div>
+    <div class="field">
+      <label>Province <span style="font-weight:400; color:var(--muted);">(optional)</span></label>
+      <select class="report-creator-province" data-creator="${ci}">
+        <option value="">Not specified</option>
+        ${CANADIAN_PROVINCES.map(p => `<option value="${p}" ${c.province===p?'selected':''}>${p}</option>`).join('')}
+      </select>
     </div>
     <div class="report-links-block">
       <label>Rates <span style="font-weight:400; color:var(--muted);">(optional — what this creator charges per deliverable, shown right on the report)</span></label>
@@ -1341,19 +1330,7 @@ function renderCreatorFields(c, ci){
       `).join('')}
       <button type="button" class="btn btn-ghost btn-sm" data-add-rate="${ci}">+ Add Rate</button>
     </div>
-    <div class="report-links-block">
-      <label>Profile Links</label>
-      ${(c.profiles||[]).map((p, pi) => `
-        <div class="report-link-row">
-          <select class="report-profile-platform" data-creator="${ci}" data-idx="${pi}">
-            ${REPORT_PLATFORMS.map(pl => `<option value="${pl}" ${p.platform===pl?'selected':''}>${pl}</option>`).join('')}
-          </select>
-          <input type="text" class="report-profile-url" data-creator="${ci}" data-idx="${pi}" placeholder="https://instagram.com/..." value="${escapeHtml(p.url)}">
-          <button type="button" class="btn btn-ghost btn-sm" data-remove-profile="${ci}:${pi}">&times;</button>
-        </div>
-      `).join('')}
-      <button type="button" class="btn btn-ghost btn-sm" data-add-profile="${ci}">+ Add Profile Link</button>
-    </div>
+    ${renderProfileLinksBlock(c, ci)}
     <div class="report-links-block">
       <label>Post Links</label>
           ${(c.posts||[]).map((p, pi) => `
@@ -1495,9 +1472,6 @@ function wireCreatorsEditorEvents(){
   wrap.querySelectorAll('.report-creator-name').forEach(inp => {
     inp.addEventListener('input', (e) => { reportDraft.creators[Number(e.target.dataset.creator)].name = e.target.value; });
   });
-  wrap.querySelectorAll('.report-creator-followers').forEach(inp => {
-    inp.addEventListener('input', (e) => { reportDraft.creators[Number(e.target.dataset.creator)].followers = e.target.value; });
-  });
   wrap.querySelectorAll('.report-creator-province').forEach(sel => {
     sel.addEventListener('change', (e) => { reportDraft.creators[Number(e.target.dataset.creator)].province = e.target.value; });
   });
@@ -1552,7 +1526,7 @@ function wireCreatorsEditorEvents(){
     btn.addEventListener('click', () => {
       const ci = Number(btn.dataset.addProfile);
       if(!reportDraft.creators[ci].profiles) reportDraft.creators[ci].profiles = [];
-      reportDraft.creators[ci].profiles.push({ platform: 'Instagram', url: '' });
+      reportDraft.creators[ci].profiles.push({ platform: 'Instagram', url: '', followers: '' });
       renderCreatorsEditor();
     });
   });
@@ -1581,11 +1555,17 @@ function wireCreatorsEditorEvents(){
   wrap.querySelectorAll('.report-profile-platform').forEach(sel => {
     sel.addEventListener('change', (e) => {
       reportDraft.creators[Number(e.target.dataset.creator)].profiles[Number(e.target.dataset.idx)].platform = e.target.value;
+      renderCreatorsEditor(); // re-render: the Auto-fetch button only shows for Instagram/YouTube
     });
   });
   wrap.querySelectorAll('.report-profile-url').forEach(inp => {
     inp.addEventListener('input', (e) => {
       reportDraft.creators[Number(e.target.dataset.creator)].profiles[Number(e.target.dataset.idx)].url = e.target.value;
+    });
+  });
+  wrap.querySelectorAll('.report-profile-followers').forEach(inp => {
+    inp.addEventListener('input', (e) => {
+      reportDraft.creators[Number(e.target.dataset.creator)].profiles[Number(e.target.dataset.idx)].followers = e.target.value;
     });
   });
   wrap.querySelectorAll('.report-post-platform').forEach(sel => {
@@ -1661,30 +1641,43 @@ function wireCreatorsEditorEvents(){
       }
     });
   });
-  wrap.querySelectorAll('[data-autofetch-followers]').forEach(btn => {
+  // Per-profile Auto-fetch — only rendered for Instagram/YouTube rows (see
+  // renderProfileLinksBlock above). Instagram goes through Meta's official
+  // Business Discovery API (the only Meta-sanctioned way to read another
+  // account's follower count with no login from that account — needs the
+  // TARGET account to itself be a Business/Creator account, and
+  // IG_BUSINESS_ACCOUNT_ID + IG_ACCESS_TOKEN configured on the server, see
+  // IG_API_SETUP.md). YouTube reuses the same /api/youtube-latest endpoint
+  // the platform preview modal uses, just for its channel.subscriberCountLabel
+  // and ignoring the posts it also returns. Either way the field above
+  // stays a normal text input — this button is a shortcut, not a
+  // replacement, so manual entry always still works.
+  wrap.querySelectorAll('[data-autofetch-profile-followers]').forEach(btn => {
     btn.addEventListener('click', async () => {
-      const ci = Number(btn.dataset.autofetchFollowers);
-      const c = reportDraft.creators[ci];
-      const username = instagramUsernameFromProfiles(c.profiles);
-      if(!username){ showToast('Add an Instagram profile link below first'); return; }
+      const [ci, pi] = btn.dataset.autofetchProfileFollowers.split(':').map(Number);
+      const profile = reportDraft.creators[ci].profiles[pi];
+      const url = (profile.url || '').trim();
+      if(!url){ showToast('Enter the profile URL first'); return; }
       btn.disabled = true;
       try {
-        // Meta's official Business Discovery API — the only Meta-sanctioned
-        // way to read another account's follower count with no login from
-        // that account. Two real limits, both come back as a clear
-        // server-side error message rather than failing silently: it only
-        // works when the TARGET account is itself set up as a Business/
-        // Creator account, and it needs IG_BUSINESS_ACCOUNT_ID +
-        // IG_ACCESS_TOKEN configured on the server (see IG_API_SETUP.md).
-        // Either way, the Follower Count field above stays a normal text
-        // input — this button is a shortcut, not a replacement, so manual
-        // entry always still works.
-        const result = await api('/api/instagram-follower-count?username=' + encodeURIComponent(username));
-        c.followers = result.followersLabel;
+        if(profile.platform === 'Instagram'){
+          const m = url.match(/instagram\.com\/([^/?#]+)/i);
+          const username = m ? m[1] : null;
+          if(!username){ showToast('Could not read a username from that Instagram URL'); return; }
+          const result = await api('/api/instagram-follower-count?username=' + encodeURIComponent(username));
+          profile.followers = result.followersLabel;
+          showToast(`Pulled ${result.followersLabel} followers from @${username}`);
+        } else if(profile.platform === 'YouTube'){
+          const result = await api('/api/youtube-latest?count=1&channelUrl=' + encodeURIComponent(url));
+          if(!result.channel || !result.channel.subscriberCountLabel){ showToast('That channel has its subscriber count hidden, or none was found'); return; }
+          profile.followers = result.channel.subscriberCountLabel;
+          showToast(`Pulled ${result.channel.subscriberCountLabel} subscribers`);
+        } else {
+          return;
+        }
         renderCreatorsEditor();
-        showToast(`Pulled ${result.followersLabel} followers from @${username}`);
       } catch(err){
-        showToast(err.message || 'Could not fetch a follower count for that account');
+        showToast(err.message || 'Could not fetch a follower count for that profile');
       } finally {
         btn.disabled = false;
       }
