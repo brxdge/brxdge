@@ -179,15 +179,12 @@ function renderModalSnapshot(t){
     </div>
   `).join('');
 }
-// Modal version of creatorMetaLine() — same followers/province info, shown
-// as chips (matching the Creator Snapshot chip styling below it) instead
-// of a plain text line, since the modal has the room for it. Follower
-// Count and Province are both editable for either type in the admin
-// editor now, so this shows whatever's actually filled in regardless of
-// type — same as the card-level version above.
+// Modal version of creatorMetaLine() — just province now; see the comment
+// on creatorMetaLine() above for why followers moved to per-profile badges
+// instead of one combined chip here (the modal's own profile list below
+// shows each platform's count right next to it).
 function renderModalMeta(c){
   const chips = [];
-  if(c.followers) chips.push(`${escapeHtml(c.followers)} followers`);
   if(c.province) chips.push(escapeHtml(c.province));
   if(!chips.length) return '';
   return `<div class="creator-modal-meta-chips">${chips.map(ch => `<span class="creator-modal-snap-chip">${ch}</span>`).join('')}</div>`;
@@ -393,10 +390,11 @@ function scheduleLiveRefresh(identifier, passcode){
 // here for either type.
 function creatorMetaLine(c){
   const parts = [];
-  // Follower count used to be Page-only (admin.js never gave Creator
-  // entries that field) — both types can have one now, so this just shows
-  // whatever's actually filled in, same as the rates block below.
-  if(c.followers) parts.push(`${escapeHtml(c.followers)} followers`);
+  // Follower/subscriber counts now live per-profile (see
+  // renderProfileLinksBlock in admin.js) and show right on each platform
+  // badge below instead of one combined number here — a creator can be at
+  // 4.9M on Instagram and 91K on YouTube at once, and a single line here
+  // couldn't represent both. This line is just province now.
   if(c.province) parts.push(escapeHtml(c.province));
   return parts.join(' &middot; ');
 }
@@ -447,11 +445,26 @@ function renderCreatorCards(creators){
         </div>
         ${profiles.length ? `
           <div class="creator-profiles">
-            ${profiles.map(p => `
-              <button type="button" class="creator-profile-link" data-creator-idx="${idx}" data-profile-url="${escapeHtml(p.url)}">
-                ${platformBadge(p.platform, 16)}<span>${escapeHtml(p.platform || 'Profile')}</span>
-              </button>
-            `).join('')}
+            ${profiles.map(p => {
+              const followersLabel = (p.followers || '').trim();
+              const label = `${platformBadge(p.platform, 16)}<span>${escapeHtml(p.platform || 'Profile')}${followersLabel ? ` · ${escapeHtml(followersLabel)}` : ''}</span>`;
+              // TikTok and YouTube are the only platforms with a real
+              // preview to show (see openPlatformModal below) — their badge
+              // is a button that opens it. Every other platform's badge is
+              // a plain link straight out to the actual profile, same as
+              // before the preview-modal feature existed: no real preview
+              // exists for them, so the badge's whole job is "go to their
+              // url," not "show our own overview popup instead."
+              return (p.platform === 'TikTok' || p.platform === 'YouTube') ? `
+                <button type="button" class="creator-profile-link" data-creator-idx="${idx}" data-profile-url="${escapeHtml(p.url)}">
+                  ${label}
+                </button>
+              ` : `
+                <a class="creator-profile-link" href="${escapeHtml(p.url)}" target="_blank" rel="noopener noreferrer">
+                  ${label}
+                </a>
+              `;
+            }).join('')}
           </div>
         ` : ''}
         ${posts.length ? `
@@ -597,7 +610,7 @@ function openCreatorModal(c){
   profilesWrap.innerHTML = profiles.length
     ? profiles.map(p => `
         <a class="creator-profile-link" href="${escapeHtml(p.url)}" target="_blank" rel="noopener noreferrer">
-          ${platformBadge(p.platform, 16)}<span>${escapeHtml(p.platform || 'Profile')}</span>
+          ${platformBadge(p.platform, 16)}<span>${escapeHtml(p.platform || 'Profile')}${(p.followers || '').trim() ? ` · ${escapeHtml(p.followers.trim())}` : ''}</span>
         </a>`).join('')
     : `<p class="creator-modal-noprofiles">No public profiles linked yet.</p>`;
 
@@ -951,14 +964,12 @@ function renderYouTubeChannelPreview(channel, posts){
   `;
 }
 
+// Only ever called for TikTok/YouTube now — every other platform's badge
+// in renderCreatorCards() below is a plain <a href target="_blank"> straight
+// out to the profile, not a button wired to this (client's call: no real
+// preview exists for those platforms anyway, so clicking the badge should
+// just go to the actual profile, same as clicking any other link).
 function openPlatformModal(creator, profile){
-  // No real preview mechanism exists for this platform — fall back to
-  // brxdge's own stored info instead of inventing a fake-looking one.
-  if(profile.platform !== 'TikTok' && profile.platform !== 'YouTube'){
-    openCreatorModal(creator);
-    return;
-  }
-
   const myToken = ++platformModalOpenToken;
   document.getElementById('platformModalCreatorName').textContent = creator.name || '';
   document.getElementById('platformModalLink').href = profile.url;
