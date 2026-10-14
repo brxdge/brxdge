@@ -206,14 +206,30 @@ function followerRowPlatform(rate){
   if(!label.includes('follower') && !label.includes('subscriber')) return null;
   return FOLLOWER_PLATFORMS.find(p => label.includes(p.toLowerCase())) || null;
 }
+// Placeholder text people type when a number isn't known ("Not provided",
+// "N/A", "-", "TBD"...). It must never show on a card as if it were a count
+// or a rate — a platform with only a placeholder and no link is hidden.
+const PLACEHOLDER_RE = /^(n\/?a|none|null|nil|no|not\s*(provided|available|given|applicable|listed|set)|unknown|unavailable|tbd|tba|pending|private|hidden|\?+|-+|–+|—+|\.+)$/i;
+function isPlaceholder(value){
+  return PLACEHOLDER_RE.test(String(value == null ? '' : value).trim());
+}
+// A usable audience count: non-empty, not a placeholder, and contains a digit
+// (so "4,900,000", "91K" and "1.2M" pass; "Not provided" doesn't).
+function cleanCount(value){
+  const v = String(value == null ? '' : value).trim();
+  if(!v || isPlaceholder(v) || !/\d/.test(v)) return '';
+  return v;
+}
 function splitRates(c){
   const rates = Array.isArray(c.rates) ? c.rates : [];
   const counts = {}, prices = [];
   rates.forEach(r => {
     const platform = followerRowPlatform(r);
-    const value = String((r && r.price) || '').trim();
-    if(platform && value){
-      if(!counts[platform]) counts[platform] = value;
+    if(platform){
+      // Follower/subscriber row: never a price. Keep it as a count only
+      // when it holds a real number; placeholders are dropped entirely.
+      const value = cleanCount(r && r.price);
+      if(value && !counts[platform]) counts[platform] = value;
       return;
     }
     prices.push(r);
@@ -236,7 +252,7 @@ function creatorBadges(c){
   profiles.forEach(p => {
     const platform = p.platform || 'Other';
     const url = String(p.url || '').trim();
-    let followers = String(p.followers || '').trim();
+    let followers = cleanCount(p.followers);
     if(!followers && counts[platform] && !ratesUsed.has(platform)){
       followers = counts[platform];
       ratesUsed.add(platform);
@@ -444,7 +460,7 @@ function creatorMetaLine(c){
 // cramming every deliverable into a one-line badge. Follower/subscriber rows
 // are excluded (see splitRates() above) — they're audience sizes, not prices.
 function creatorRateBadge(c){
-  const rates = splitRates(c).prices.filter(r => (r.price || '').trim());
+  const rates = splitRates(c).prices.filter(r => (r.price || '').trim() && !isPlaceholder(r.price));
   if(!rates.length) return '';
   if(rates.length === 1) return escapeHtml(rates[0].price.trim());
   const parsed = rates.map(r => {
