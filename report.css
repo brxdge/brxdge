@@ -322,6 +322,9 @@ html.dark-mode .report-header{
   font-family:inherit; cursor:pointer;
 }
 .creator-profile-link:hover{ border-color:var(--text); transform:translateY(-1px); }
+/* Badge with a follower count but no profile URL yet — plain, non-clickable
+   chip (a <span>), so it shouldn't look or react like a link. */
+.creator-profile-static, .creator-profile-static:hover{ cursor:default; border-color:var(--panel-line); transform:none; }
 .creator-profile-link svg{ flex-shrink:0; }
 
 .platform-badge{ display:inline-flex; flex-shrink:0; border-radius:5px; overflow:hidden; }
