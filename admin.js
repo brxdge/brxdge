@@ -1233,6 +1233,18 @@ function openReportModal(index){
   });
 }
 
+// Pulls the @handle out of this page's Instagram profile link, if it has
+// one — that's what gets sent to /api/instagram-follower-count (see the
+// Auto-fetch button in renderPageFields() below). Returns null when there's
+// no Instagram link yet, which the button's click handler turns into a
+// "add an Instagram profile link first" toast instead of a server round trip.
+function instagramUsernameFromProfiles(profiles){
+  const ig = (profiles || []).find(p => p.platform === 'Instagram' && (p.url || '').trim());
+  if(!ig) return null;
+  const m = String(ig.url).match(/instagram\.com\/([^/?#]+)/i);
+  return m ? m[1] : null;
+}
+
 // "Page" entries (a brand-facing page, not necessarily anyone on your
 // roster) get a lean field set: name, follower count, province, rates,
 // and a profile link — no email/photo/roster-matching, since a page
@@ -1241,7 +1253,13 @@ function renderPageFields(c, ci){
   return `
     <div class="field"><label>Page Name</label><input type="text" class="report-creator-name" data-creator="${ci}" value="${escapeHtml(c.name)}" placeholder="Page name"></div>
     <div class="report-link-row">
-      <div class="field" style="flex:1; margin-bottom:0;"><label>Follower Count</label><input type="text" class="report-creator-followers" data-creator="${ci}" value="${escapeHtml(c.followers)}" placeholder="e.g. 2.6M"></div>
+      <div class="field" style="flex:1; margin-bottom:0;">
+        <label>Follower Count</label>
+        <div class="report-link-row" style="margin-bottom:0;">
+          <input type="text" class="report-creator-followers" data-creator="${ci}" value="${escapeHtml(c.followers)}" placeholder="e.g. 2.6M">
+          <button type="button" class="btn btn-ghost btn-sm" data-autofetch-followers="${ci}" title="Pulls the current follower count from Instagram — only works when the linked account is set up as a Business/Creator account; add an Instagram profile link below first">Auto-fetch</button>
+        </div>
+      </div>
       <div class="field" style="flex:1; margin-bottom:0;">
         <label>Province</label>
         <select class="report-creator-province" data-creator="${ci}">
@@ -1277,10 +1295,12 @@ function renderPageFields(c, ci){
   `;
 }
 
-// "Creator" entries — the original field set, unchanged: roster auto-fill,
-// name, email (for the Live Performance analytics match), photo, profile
-// links, and post links. No follower count/province/rates — those are
-// Page-only fields.
+// "Creator" entries — roster auto-fill, name, email (for the Live
+// Performance analytics match), photo, profile links, and post links.
+// Follower count, province, and rates now apply to both Creator and Page
+// entries (they used to be Page-only) — the report card shows the
+// follower count right under the name and the rate right beside it, so a
+// brand doesn't have to click in to see either.
 function renderCreatorFields(c, ci){
   return `
     <select class="report-pick-talent" data-creator="${ci}">
@@ -1294,12 +1314,21 @@ function renderCreatorFields(c, ci){
       ${c.photo ? `<img class="table-logo" style="width:44px; height:44px; margin-bottom:6px;" src="${c.photo}">` : ''}
       <input type="file" class="report-creator-photo-file" data-creator="${ci}" accept="image/*">
     </div>
-    <div class="field">
-      <label>Province <span style="font-weight:400; color:var(--muted);">(optional)</span></label>
-      <select class="report-creator-province" data-creator="${ci}">
-        <option value="">Not specified</option>
-        ${CANADIAN_PROVINCES.map(p => `<option value="${p}" ${c.province===p?'selected':''}>${p}</option>`).join('')}
-      </select>
+    <div class="report-link-row">
+      <div class="field" style="flex:1; margin-bottom:0;">
+        <label>Follower Count <span style="font-weight:400; color:var(--muted);">(shown right on the report card, next to their name)</span></label>
+        <div class="report-link-row" style="margin-bottom:0;">
+          <input type="text" class="report-creator-followers" data-creator="${ci}" value="${escapeHtml(c.followers)}" placeholder="e.g. 2.6M">
+          <button type="button" class="btn btn-ghost btn-sm" data-autofetch-followers="${ci}" title="Pulls the current follower count from Instagram — only works when the linked account is set up as a Business/Creator account; add an Instagram profile link below first">Auto-fetch</button>
+        </div>
+      </div>
+      <div class="field" style="flex:1; margin-bottom:0;">
+        <label>Province <span style="font-weight:400; color:var(--muted);">(optional)</span></label>
+        <select class="report-creator-province" data-creator="${ci}">
+          <option value="">Not specified</option>
+          ${CANADIAN_PROVINCES.map(p => `<option value="${p}" ${c.province===p?'selected':''}>${p}</option>`).join('')}
+        </select>
+      </div>
     </div>
     <div class="report-links-block">
       <label>Rates <span style="font-weight:400; color:var(--muted);">(optional — what this creator charges per deliverable, shown right on the report)</span></label>
@@ -1627,6 +1656,35 @@ function wireCreatorsEditorEvents(){
         showToast('Stats fetched');
       } catch(err){
         showToast(err.message || 'Could not fetch stats for that video');
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  });
+  wrap.querySelectorAll('[data-autofetch-followers]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const ci = Number(btn.dataset.autofetchFollowers);
+      const c = reportDraft.creators[ci];
+      const username = instagramUsernameFromProfiles(c.profiles);
+      if(!username){ showToast('Add an Instagram profile link below first'); return; }
+      btn.disabled = true;
+      try {
+        // Meta's official Business Discovery API — the only Meta-sanctioned
+        // way to read another account's follower count with no login from
+        // that account. Two real limits, both come back as a clear
+        // server-side error message rather than failing silently: it only
+        // works when the TARGET account is itself set up as a Business/
+        // Creator account, and it needs IG_BUSINESS_ACCOUNT_ID +
+        // IG_ACCESS_TOKEN configured on the server (see IG_API_SETUP.md).
+        // Either way, the Follower Count field above stays a normal text
+        // input — this button is a shortcut, not a replacement, so manual
+        // entry always still works.
+        const result = await api('/api/instagram-follower-count?username=' + encodeURIComponent(username));
+        c.followers = result.followersLabel;
+        renderCreatorsEditor();
+        showToast(`Pulled ${result.followersLabel} followers from @${username}`);
+      } catch(err){
+        showToast(err.message || 'Could not fetch a follower count for that account');
       } finally {
         btn.disabled = false;
       }
