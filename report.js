@@ -182,13 +182,12 @@ function renderModalSnapshot(t){
 // Modal version of creatorMetaLine() — same followers/province info, shown
 // as chips (matching the Creator Snapshot chip styling below it) instead
 // of a plain text line, since the modal has the room for it. Follower
-// Count stays Page-only (admin.js never gives Creator entries that field,
-// so this doubles as protection against a stale leftover value from a
-// type that was toggled back); Province is now editable for both types in
-// the admin editor, so it's shown here regardless of type too.
+// Count and Province are both editable for either type in the admin
+// editor now, so this shows whatever's actually filled in regardless of
+// type — same as the card-level version above.
 function renderModalMeta(c){
   const chips = [];
-  if(c.type === 'page' && c.followers) chips.push(`${escapeHtml(c.followers)} followers`);
+  if(c.followers) chips.push(`${escapeHtml(c.followers)} followers`);
   if(c.province) chips.push(escapeHtml(c.province));
   if(!chips.length) return '';
   return `<div class="creator-modal-meta-chips">${chips.map(ch => `<span class="creator-modal-snap-chip">${ch}</span>`).join('')}</div>`;
@@ -394,9 +393,35 @@ function scheduleLiveRefresh(identifier, passcode){
 // here for either type.
 function creatorMetaLine(c){
   const parts = [];
-  if(c.type === 'page' && c.followers) parts.push(`${escapeHtml(c.followers)} followers`);
+  // Follower count used to be Page-only (admin.js never gave Creator
+  // entries that field) — both types can have one now, so this just shows
+  // whatever's actually filled in, same as the rates block below.
+  if(c.followers) parts.push(`${escapeHtml(c.followers)} followers`);
   if(c.province) parts.push(escapeHtml(c.province));
   return parts.join(' &middot; ');
+}
+
+// Rate shown right beside the creator/page's name on their card — a brand
+// scanning the roster shouldn't have to open the overview popup just to
+// see what someone charges. Rates is a list of {deliverable, price}; with
+// more than one, this shows the lowest priced one ("From $X") rather than
+// cramming every deliverable into a one-line badge — the full breakdown is
+// still in the overview popup (renderModalRates below) for anyone who
+// clicks in for details.
+function creatorRateBadge(c){
+  const rates = Array.isArray(c.rates) ? c.rates.filter(r => (r.price || '').trim()) : [];
+  if(!rates.length) return '';
+  if(rates.length === 1) return escapeHtml(rates[0].price.trim());
+  const parsed = rates.map(r => {
+    const n = parseFloat(String(r.price).replace(/[^0-9.]/g, ''));
+    return { price: r.price.trim(), n: Number.isFinite(n) ? n : null };
+  });
+  const numeric = parsed.filter(p => p.n !== null);
+  if(numeric.length){
+    const lowest = numeric.reduce((a, b) => (b.n < a.n ? b : a));
+    return `From ${escapeHtml(lowest.price)}`;
+  }
+  return escapeHtml(parsed[0].price);
 }
 
 function renderCreatorCards(creators){
@@ -405,6 +430,7 @@ function renderCreatorCards(creators){
     const profiles = Array.isArray(c.profiles) ? c.profiles.filter(p => p.url) : [];
     const posts = Array.isArray(c.posts) ? c.posts.filter(p => p.url) : [];
     const metaLine = creatorMetaLine(c);
+    const rateBadge = creatorRateBadge(c);
     return `
       <div class="creator-card" data-name="${escapeHtml((c.name || '').toLowerCase())}" data-type="${c.type === 'page' ? 'page' : 'creator'}">
         <div class="creator-card-head">
@@ -412,16 +438,19 @@ function renderCreatorCards(creators){
             <img class="creator-photo" src="${creatorPhotoOrFallback(c)}" alt="" onerror="this.style.visibility='hidden'">
           </button>
           <div>
-            <button type="button" class="creator-name creator-name-link" data-creator-idx="${idx}">${escapeHtml(c.name)}</button>
+            <div class="creator-card-name-row">
+              <button type="button" class="creator-name creator-name-link" data-creator-idx="${idx}">${escapeHtml(c.name)}</button>
+              ${rateBadge ? `<span class="creator-card-rate">${rateBadge}</span>` : ''}
+            </div>
             ${metaLine ? `<div class="creator-card-meta">${metaLine}</div>` : ''}
           </div>
         </div>
         ${profiles.length ? `
           <div class="creator-profiles">
             ${profiles.map(p => `
-              <a class="creator-profile-link" href="${escapeHtml(p.url)}" target="_blank" rel="noopener noreferrer">
+              <button type="button" class="creator-profile-link" data-creator-idx="${idx}" data-profile-url="${escapeHtml(p.url)}">
                 ${platformBadge(p.platform, 16)}<span>${escapeHtml(p.platform || 'Profile')}</span>
-              </a>
+              </button>
             `).join('')}
           </div>
         ` : ''}
@@ -627,6 +656,13 @@ function wireCreatorModal(){
       const c = currentCreators[Number(postBtn.dataset.creatorIdx)];
       const p = c && Array.isArray(c.posts) ? c.posts.find(x => x.url === postBtn.dataset.postUrl) : null;
       if(c && p) openPostModal(c, p);
+      return;
+    }
+    const profileBtn = e.target.closest('.creator-profile-link');
+    if(profileBtn && profileBtn.dataset.profileUrl){
+      const c = currentCreators[Number(profileBtn.dataset.creatorIdx)];
+      const p = c && Array.isArray(c.profiles) ? c.profiles.find(x => x.url === profileBtn.dataset.profileUrl) : null;
+      if(c && p) openPlatformModal(c, p);
     }
   });
   document.getElementById('creatorModalClose').addEventListener('click', closeCreatorModal);
@@ -637,10 +673,15 @@ function wireCreatorModal(){
   document.getElementById('postModalOverlay').addEventListener('click', (e) => {
     if(e.target.id === 'postModalOverlay') closePostModal();
   });
+  document.getElementById('platformModalClose').addEventListener('click', closePlatformModal);
+  document.getElementById('platformModalOverlay').addEventListener('click', (e) => {
+    if(e.target.id === 'platformModalOverlay') closePlatformModal();
+  });
   document.addEventListener('keydown', (e) => {
     if(e.key !== 'Escape') return;
     closeCreatorModal();
     closePostModal();
+    closePlatformModal();
   });
 }
 wireCreatorModal();
@@ -818,6 +859,150 @@ function closePostModal(){
   document.getElementById('postModalOverlay').classList.remove('show');
   document.getElementById('postModalEmbedWrap').innerHTML = ''; // don't let a stale embed flash on the next open
   document.body.style.overflow = '';
+}
+
+/* ---------------- PLATFORM PREVIEW MODAL ----------------
+   Opens when a creator's platform badge is clicked (the pill under their
+   name on the card, e.g. "Instagram" or "TikTok" — see the
+   .creator-profile-link button in renderCreatorCards() above) instead of
+   navigating straight out to that platform.
+
+   Only TikTok and YouTube get a REAL preview here, because those are the
+   only two with something legitimate to show:
+     - TikTok has an official "Creator Profile Embed" widget (same embed.js
+       TikTok post embeds already use, just with data-embed-type="creator"
+       — see developers.tiktok.com/docs/en/embed-creator-profiles).
+     - YouTube has no official channel-embed widget, but brxdge already has
+       real API access to channel data (see /api/youtube-latest in
+       talent-backend/index.js, extended to also return avatar/name/
+       subscriber count) — so this shows that real data instead of a
+       fabricated-looking "preview" with nothing behind it.
+   Every other platform — Instagram included — has no official way to
+   preview a profile short of scraping (which this app deliberately
+   doesn't do — see /api/instagram-oembed's comment in index.js for why
+   even Instagram's own oEmbed API explicitly excludes profiles, posts/
+   reels only). For those, this just opens the existing Creator Overview
+   modal instead: brxdge's own real, stored info for that creator, rather
+   than a preview that pretends to be something it isn't. */
+let platformModalOpenToken = 0;
+function closePlatformModal(){
+  platformModalOpenToken++; // invalidate any in-flight fetch for the profile that was open
+  document.getElementById('platformModalOverlay').classList.remove('show');
+  document.getElementById('platformModalEmbedWrap').innerHTML = ''; // don't let a stale embed flash on the next open
+  document.body.style.overflow = '';
+}
+
+// The plain fallback card — this creator's own photo plus the platform's
+// badge — shown instantly on open and left showing if the real embed/data
+// never arrives (blocked script, API hiccup, etc.), same pattern as
+// renderPostModalFallback() above.
+function renderPlatformModalFallback(creator, profile){
+  const img = document.getElementById('platformModalMediaImg');
+  const fallback = document.getElementById('platformModalMediaFallback');
+  const photo = creatorPhotoOrFallback(creator);
+  if(photo){
+    img.src = photo;
+    img.style.display = 'block';
+    fallback.style.display = 'none';
+  } else {
+    img.style.display = 'none';
+    img.removeAttribute('src');
+    fallback.style.display = 'flex';
+    fallback.innerHTML = platformBadge(profile.platform, 44);
+  }
+  document.getElementById('platformModalPlatformBadge').innerHTML = platformBadge(profile.platform, 26);
+  document.getElementById('platformModalMedia').style.display = 'block';
+  document.getElementById('platformModalEmbedWrap').style.display = 'none';
+}
+
+function tiktokUsernameFromUrl(url){
+  const m = String(url || '').match(/tiktok\.com\/@([^/?#]+)/i);
+  return m ? m[1] : null;
+}
+
+// Reuses the Creator Overview modal's own "snapshot chip" and "rates
+// panel" markup/classes (see renderModalSnapshot()/renderModalRates()
+// above) for a channel avatar + subscriber count + recent-videos list, so
+// this doesn't need a near-duplicate set of CSS just for this one case.
+function renderYouTubeChannelPreview(channel, posts){
+  const chips = [];
+  if(channel.subscriberCountLabel) chips.push(`${escapeHtml(channel.subscriberCountLabel)} subscribers`);
+  return `
+    <div class="creator-modal-body">
+      <div class="creator-modal-head">
+        ${channel.thumbnail ? `<img class="creator-modal-photo" src="${escapeHtml(channel.thumbnail)}" alt="">` : ''}
+        <div>
+          <div class="creator-modal-eyebrow">Channel Overview</div>
+          <h3 class="creator-modal-name">${escapeHtml(channel.title || '')}</h3>
+        </div>
+      </div>
+      ${chips.length ? `<div class="creator-modal-meta-chips">${chips.map(ch => `<span class="creator-modal-snap-chip">${ch}</span>`).join('')}</div>` : ''}
+      ${posts.length ? `
+        <div class="creator-modal-rates-panel">
+          <div class="creator-modal-snap-label">Recent Videos</div>
+          ${posts.map(p => `
+            <a class="creator-modal-rate-row" href="${escapeHtml(p.link)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none; color:inherit;">
+              <span class="creator-modal-rate-deliverable">${escapeHtml(p.title)}</span>
+            </a>
+          `).join('')}
+        </div>
+      ` : ''}
+    </div>
+  `;
+}
+
+function openPlatformModal(creator, profile){
+  // No real preview mechanism exists for this platform — fall back to
+  // brxdge's own stored info instead of inventing a fake-looking one.
+  if(profile.platform !== 'TikTok' && profile.platform !== 'YouTube'){
+    openCreatorModal(creator);
+    return;
+  }
+
+  const myToken = ++platformModalOpenToken;
+  document.getElementById('platformModalCreatorName').textContent = creator.name || '';
+  document.getElementById('platformModalLink').href = profile.url;
+  document.getElementById('platformModalLinkText').textContent = `View Profile on ${profile.platform}`;
+
+  renderPlatformModalFallback(creator, profile);
+  document.getElementById('platformModalLoading').style.display = 'flex';
+
+  document.getElementById('platformModalOverlay').classList.add('show');
+  document.body.style.overflow = 'hidden';
+
+  if(profile.platform === 'TikTok'){
+    const username = tiktokUsernameFromUrl(profile.url);
+    document.getElementById('platformModalLoading').style.display = 'none';
+    if(!username) return; // stays on the fallback card — not a parseable TikTok profile URL
+    const wrap = document.getElementById('platformModalEmbedWrap');
+    wrap.innerHTML = `
+      <blockquote class="tiktok-embed" cite="${escapeHtml(profile.url)}" data-unique-id="${escapeHtml(username)}" data-embed-type="creator" style="max-width:720px; min-width:288px;">
+        <section><a target="_blank" rel="noopener noreferrer" href="${escapeHtml(profile.url)}?refer=creator_embed">@${escapeHtml(username)}</a></section>
+      </blockquote>
+    `;
+    document.getElementById('platformModalMedia').style.display = 'none';
+    wrap.style.display = 'block';
+    loadTikTokEmbedScript();
+    return;
+  }
+
+  // YouTube — real channel data, fetched fresh every open (not cached on
+  // the creator object) since a subscriber count is exactly the kind of
+  // thing that's stale the moment it's stored.
+  fetch(`${API}/api/youtube-latest?channelUrl=${encodeURIComponent(profile.url)}&count=4`)
+    .then(r => r.ok ? r.json() : null)
+    .then(data => {
+      if(myToken !== platformModalOpenToken) return; // modal moved on since this fetch started
+      document.getElementById('platformModalLoading').style.display = 'none';
+      if(!data || !data.channel) return; // stays on the fallback card already showing
+      const wrap = document.getElementById('platformModalEmbedWrap');
+      wrap.innerHTML = renderYouTubeChannelPreview(data.channel, data.posts || []);
+      document.getElementById('platformModalMedia').style.display = 'none';
+      wrap.style.display = 'block';
+    })
+    .catch(() => {
+      if(myToken === platformModalOpenToken) document.getElementById('platformModalLoading').style.display = 'none';
+    });
 }
 
 function renderReport(report){
