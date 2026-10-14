@@ -190,6 +190,48 @@ function renderModalMeta(c){
   return `<div class="creator-modal-meta-chips">${chips.map(ch => `<span class="creator-modal-snap-chip">${ch}</span>`).join('')}</div>`;
 }
 
+// The team enters each platform's audience size as a Rates row
+// ("Instagram followers" -> 4,900,000, "YouTube subscribers" -> 91,000)
+// right next to the real prices. Those rows are the source of truth for the
+// count shown on each platform badge, so nothing has to be re-entered or
+// migrated: this reads them straight off c.rates.
+//   - `counts`: { Instagram: '4,900,000', ... } for the badges
+//   - `prices`: the real rates only (follower rows removed) — used for the
+//     rate badge so "4,900,000" never shows up as a "From $..." price
+//   - `shown`: what the Rates panel in the overview popup lists: real rates
+//     plus any follower row with no matching profile link (so no entered
+//     number ever silently disappears)
+// An explicit per-profile Followers value (profile.followers) always wins
+// over a Rates-derived one — see profileFollowersLabel().
+const FOLLOWER_PLATFORMS = ['Instagram','TikTok','YouTube','Twitter / X','Facebook','Snapchat','Twitch','LinkedIn','Pinterest','Threads'];
+function followerRowPlatform(rate){
+  const label = String((rate && rate.deliverable) || '').toLowerCase();
+  if(!label.includes('follower') && !label.includes('subscriber')) return null;
+  return FOLLOWER_PLATFORMS.find(p => label.includes(p.toLowerCase())) || null;
+}
+function splitRates(c){
+  const rates = Array.isArray(c.rates) ? c.rates : [];
+  const profilePlatforms = new Set((Array.isArray(c.profiles) ? c.profiles : []).filter(p => p.url).map(p => p.platform));
+  const counts = {}, prices = [], shown = [];
+  rates.forEach(r => {
+    const platform = followerRowPlatform(r);
+    const value = String((r && r.price) || '').trim();
+    if(platform && value){
+      if(!counts[platform]) counts[platform] = value;
+      if(!profilePlatforms.has(platform)) shown.push(r);
+      return;
+    }
+    prices.push(r);
+    shown.push(r);
+  });
+  return { counts, prices, shown };
+}
+function profileFollowersLabel(c, p){
+  const own = String(p.followers || '').trim();
+  if(own) return own;
+  return splitRates(c).counts[p.platform] || '';
+}
+
 // Rates this page/creator charges per deliverable — entered manually per
 // report (see the Rates block in admin.js's report editor) so a brand
 // asking "what does this page/creator charge for X" has an answer right in
@@ -197,7 +239,10 @@ function renderModalMeta(c){
 // Page and Creator entries can have Rates in the admin editor now, so this
 // no longer gates on type — it just shows whatever rates are actually filled in.
 function renderModalRates(c){
-  const rates = Array.isArray(c.rates) ? c.rates.filter(r => r.deliverable || r.price) : [];
+  // Follower/subscriber rows that landed on a platform badge are shown there
+  // instead (see splitRates() above) — only real rates + any unmatched
+  // follower rows (nothing to attach them to) are listed here.
+  const rates = splitRates(c).shown.filter(r => r.deliverable || r.price);
   if(!rates.length) return '';
   return `
     <div class="creator-modal-rates-panel">
@@ -407,7 +452,7 @@ function creatorMetaLine(c){
 // still in the overview popup (renderModalRates below) for anyone who
 // clicks in for details.
 function creatorRateBadge(c){
-  const rates = Array.isArray(c.rates) ? c.rates.filter(r => (r.price || '').trim()) : [];
+  const rates = splitRates(c).prices.filter(r => (r.price || '').trim());
   if(!rates.length) return '';
   if(rates.length === 1) return escapeHtml(rates[0].price.trim());
   const parsed = rates.map(r => {
@@ -446,7 +491,7 @@ function renderCreatorCards(creators){
         ${profiles.length ? `
           <div class="creator-profiles">
             ${profiles.map(p => {
-              const followersLabel = (p.followers || '').trim();
+              const followersLabel = profileFollowersLabel(c, p);
               const label = `${platformBadge(p.platform, 16)}<span>${escapeHtml(p.platform || 'Profile')}${followersLabel ? ` · ${escapeHtml(followersLabel)}` : ''}</span>`;
               // TikTok and YouTube are the only platforms with a real
               // preview to show (see openPlatformModal below) — their badge
@@ -610,7 +655,7 @@ function openCreatorModal(c){
   profilesWrap.innerHTML = profiles.length
     ? profiles.map(p => `
         <a class="creator-profile-link" href="${escapeHtml(p.url)}" target="_blank" rel="noopener noreferrer">
-          ${platformBadge(p.platform, 16)}<span>${escapeHtml(p.platform || 'Profile')}${(p.followers || '').trim() ? ` · ${escapeHtml(p.followers.trim())}` : ''}</span>
+          ${platformBadge(p.platform, 16)}<span>${escapeHtml(p.platform || 'Profile')}${profileFollowersLabel(c, p) ? ` · ${escapeHtml(profileFollowersLabel(c, p))}` : ''}</span>
         </a>`).join('')
     : `<p class="creator-modal-noprofiles">No public profiles linked yet.</p>`;
 
