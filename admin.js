@@ -960,6 +960,10 @@ function openCampaignModal(index){
    ============================================================ */
 const REPORT_PLATFORMS = ['Instagram','TikTok','YouTube','Twitter / X','Facebook','Snapchat','Twitch','LinkedIn','Pinterest','Threads','Other'];
 
+// Content types offered in the Deliverables dropdown (singular — the report
+// card pluralizes them: "4 Feed posts", "2 Stories"). "Custom…" covers the rest.
+const DELIVERABLE_TYPES = ['Feed post','Story','Reel','Carousel','TikTok video','YouTube video','YouTube Short','Live stream','Tweet / X post','Facebook post','Blog post','Event appearance'];
+
 // Province/territory a page operates in — a dropdown instead of free text
 // since (per the team) it's often not obvious just from looking at the
 // page itself, so it's easy to mistype or skip entirely if left as a
@@ -1214,7 +1218,12 @@ function openReportModal(index){
             followers: (c.followers || '').trim(),
             province: c.province || '',
             rates: (c.rates || []).filter(r => (r.deliverable && r.deliverable.trim()) || (r.price && r.price.trim())),
-            profiles: (c.profiles || []).filter(p => p.url && p.url.trim()),
+            deliverables: (c.deliverables || [])
+              .map(d => ({ type: String(d.type || '').trim(), count: Math.floor(Number(d.count)) }))
+              .filter(d => d.type && Number.isFinite(d.count) && d.count >= 1),
+            // Keep a profile if it has a link OR a follower count — a count-only
+            // badge (no link yet) must survive saving, not get dropped.
+            profiles: (c.profiles || []).filter(p => (p.url && p.url.trim()) || (p.followers && String(p.followers).trim())),
             posts: (c.posts || []).filter(p => p.url && p.url.trim()),
           }))
           .filter(c => c.name),
@@ -1268,6 +1277,33 @@ function renderProfileLinksBlock(c, ci){
 // roster) get a lean field set: name, province, rates, and profile
 // links — no email/photo/roster-matching, since a page isn't a person
 // you're tracking live analytics for.
+// Deliverables block — how many of each content type this creator/page is
+// scheduled to post (e.g. 4 Feed posts, 2 Stories). Shown on their report
+// card as "4 Feed posts" / "2 Stories" chips. The type is a dropdown so the
+// wording stays consistent across creators; "Custom…" reveals a text box for
+// anything not on the list. c.deliverables = [{ type, count }].
+function renderDeliverablesBlock(c, ci){
+  return `
+    <div class="report-links-block">
+      <label>Deliverables <span style="font-weight:400; color:var(--muted);">(how many of each this creator will post — shown as chips on the report card)</span></label>
+      ${(c.deliverables||[]).map((d, di) => {
+        const isCustom = d._custom || (d.type && !DELIVERABLE_TYPES.includes(d.type));
+        return `
+        <div class="report-link-row">
+          <select class="report-deliv-type" data-creator="${ci}" data-idx="${di}">
+            ${DELIVERABLE_TYPES.map(t => `<option value="${escapeHtml(t)}" ${(!isCustom && d.type===t)?'selected':''}>${escapeHtml(t)}</option>`).join('')}
+            <option value="__custom" ${isCustom?'selected':''}>Custom…</option>
+          </select>
+          ${isCustom ? `<input type="text" class="report-deliv-custom" data-creator="${ci}" data-idx="${di}" placeholder="e.g. Podcast mention" value="${escapeHtml(d._custom && !d.type ? '' : (d.type || ''))}">` : ''}
+          <input type="number" min="1" step="1" class="report-deliv-count" data-creator="${ci}" data-idx="${di}" placeholder="Qty" value="${escapeHtml(String(d.count == null ? '' : d.count))}" style="flex:0 0 80px;">
+          <button type="button" class="btn btn-ghost btn-sm" data-remove-deliv="${ci}:${di}">&times;</button>
+        </div>`;
+      }).join('')}
+      <button type="button" class="btn btn-ghost btn-sm" data-add-deliv="${ci}">+ Add Deliverable</button>
+    </div>
+  `;
+}
+
 function renderPageFields(c, ci){
   return `
     <div class="field"><label>Page Name</label><input type="text" class="report-creator-name" data-creator="${ci}" value="${escapeHtml(c.name)}" placeholder="Page name"></div>
@@ -1289,6 +1325,7 @@ function renderPageFields(c, ci){
       `).join('')}
       <button type="button" class="btn btn-ghost btn-sm" data-add-rate="${ci}">+ Add Rate</button>
     </div>
+    ${renderDeliverablesBlock(c, ci)}
     ${renderProfileLinksBlock(c, ci)}
   `;
 }
@@ -1330,6 +1367,7 @@ function renderCreatorFields(c, ci){
       `).join('')}
       <button type="button" class="btn btn-ghost btn-sm" data-add-rate="${ci}">+ Add Rate</button>
     </div>
+    ${renderDeliverablesBlock(c, ci)}
     ${renderProfileLinksBlock(c, ci)}
     <div class="report-links-block">
       <label>Post Links</label>
@@ -1520,6 +1558,44 @@ function wireCreatorsEditorEvents(){
   wrap.querySelectorAll('.report-rate-price').forEach(inp => {
     inp.addEventListener('input', (e) => {
       reportDraft.creators[Number(e.target.dataset.creator)].rates[Number(e.target.dataset.idx)].price = e.target.value;
+    });
+  });
+  // Deliverables (type dropdown + quantity). Switching to/from "Custom…"
+  // re-renders so the free-text box appears/disappears; typing a quantity or
+  // custom name just updates the draft (no re-render, so focus is kept).
+  wrap.querySelectorAll('[data-add-deliv]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const ci = Number(btn.dataset.addDeliv);
+      if(!reportDraft.creators[ci].deliverables) reportDraft.creators[ci].deliverables = [];
+      reportDraft.creators[ci].deliverables.push({ type: DELIVERABLE_TYPES[0], count: 1 });
+      renderCreatorsEditor();
+    });
+  });
+  wrap.querySelectorAll('[data-remove-deliv]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const [ci, di] = btn.dataset.removeDeliv.split(':').map(Number);
+      reportDraft.creators[ci].deliverables.splice(di, 1);
+      renderCreatorsEditor();
+    });
+  });
+  wrap.querySelectorAll('.report-deliv-type').forEach(sel => {
+    sel.addEventListener('change', (e) => {
+      const d = reportDraft.creators[Number(e.target.dataset.creator)].deliverables[Number(e.target.dataset.idx)];
+      if(e.target.value === '__custom'){ d.type = ''; d._custom = true; }
+      else { d.type = e.target.value; delete d._custom; }
+      renderCreatorsEditor();
+    });
+  });
+  wrap.querySelectorAll('.report-deliv-custom').forEach(inp => {
+    inp.addEventListener('input', (e) => {
+      const d = reportDraft.creators[Number(e.target.dataset.creator)].deliverables[Number(e.target.dataset.idx)];
+      d.type = e.target.value;
+      d._custom = true;
+    });
+  });
+  wrap.querySelectorAll('.report-deliv-count').forEach(inp => {
+    inp.addEventListener('input', (e) => {
+      reportDraft.creators[Number(e.target.dataset.creator)].deliverables[Number(e.target.dataset.idx)].count = e.target.value;
     });
   });
   wrap.querySelectorAll('[data-add-profile]').forEach(btn => {
