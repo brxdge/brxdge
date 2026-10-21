@@ -266,6 +266,31 @@ function creatorBadges(c){
   return badges;
 }
 
+// Deliverables a creator is scheduled to produce for this campaign —
+// c.deliverables = [{ type: 'Feed post', count: 4 }, { type: 'Story', count: 2 }].
+// Shown on the card as "4 Feed posts" / "2 Stories" chips so a brand sees the
+// scope of work without asking. Same type entered twice is summed (case-
+// insensitive); blank types and zero/invalid counts are dropped.
+function pluralizeDeliverable(type, count){
+  if(count === 1) return type;
+  if(/[^aeiou]y$/i.test(type)) return type.replace(/y$/i, 'ies');
+  if(/s$/i.test(type)) return type;
+  return type + 's';
+}
+function creatorDeliverables(c){
+  const list = Array.isArray(c && c.deliverables) ? c.deliverables : [];
+  const order = [], totals = {};
+  list.forEach(d => {
+    const type = String((d && d.type) || '').trim();
+    const count = Math.floor(Number(d && d.count));
+    if(!type || !Number.isFinite(count) || count < 1) return;
+    const key = type.toLowerCase();
+    if(!(key in totals)){ totals[key] = { type, count: 0 }; order.push(key); }
+    totals[key].count += count;
+  });
+  return order.map(k => totals[k]);
+}
+
 function buildMarqueeGroup(name){
   const upper = escapeHtml((name || '').toUpperCase());
   const sep = `<span class="creator-modal-marquee-sep">•</span>`;
@@ -482,6 +507,7 @@ function renderCreatorCards(creators){
     const posts = Array.isArray(c.posts) ? c.posts.filter(p => p.url) : [];
     const metaLine = creatorMetaLine(c);
     const rateBadge = creatorRateBadge(c);
+    const deliverables = creatorDeliverables(c);
     return `
       <div class="creator-card" data-name="${escapeHtml((c.name || '').toLowerCase())}" data-type="${c.type === 'page' ? 'page' : 'creator'}">
         <div class="creator-card-head">
@@ -522,6 +548,14 @@ function renderCreatorCards(creators){
                 </a>
               `;
             }).join('')}
+          </div>
+        ` : ''}
+        ${deliverables.length ? `
+          <div class="creator-deliverables">
+            <div class="creator-posts-label">Deliverables</div>
+            <div class="creator-deliverable-chips">
+              ${deliverables.map(d => `<span class="creator-deliverable-chip"><strong>${d.count}</strong> ${escapeHtml(pluralizeDeliverable(d.type, d.count))}</span>`).join('')}
+            </div>
           </div>
         ` : ''}
         ${posts.length ? `
