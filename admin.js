@@ -10,7 +10,7 @@
    ============================================================ */
 const TOKEN_KEY = 'brxdge-admin-token';
 let token = null;
-let me = { username: '' };
+let me = { username: '' }; 
 
 let rosterData = [];
 let managersData = [];
