@@ -3,7 +3,7 @@
    campaign PORTAL. Reads ?t=<shareToken> from the URL, fetches
    GET /api/campaign-reports/by-token/:token (the one unauthenticated
    read the backend exposes for this feature — see talent-backend/
-   index.js), and renders the creators + their profile/post links.
+   index.js), and renders the creators + their profile/post links. 
    No admin auth, no login — the token in the URL IS the access
    control, so treat this file as public-readable (it is).
    ============================================================ */
