@@ -1033,7 +1033,7 @@ if (!RESEND_API_KEY) {
   console.log('Resend configured — contact form emails will send to', EMAIL_TO, 'from', RESEND_FROM);
 }
 
-async function sendContactEmail({ name, email, message, talent }) {
+async function sendContactEmail({ name, email, message, talent, source, sourceDetail, inquiryType }) {
   if (!RESEND_API_KEY || !EMAIL_TO) return;
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
@@ -1045,8 +1045,8 @@ async function sendContactEmail({ name, email, message, talent }) {
       from: RESEND_FROM,
       to: EMAIL_TO,
       reply_to: email,
-      subject: talent ? `New inquiry about ${talent} — BRXDGE` : 'New contact form message — BRXDGE',
-      text: `Name: ${name}\nEmail: ${email}\n${talent ? `Talent: ${talent}\n` : ''}\nMessage:\n${message}`,
+      subject: talent ? `New inquiry about ${talent} — BRXDGE` : inquiryType ? `New ${inquiryType} inquiry — BRXDGE` : 'New contact form message — BRXDGE',
+      text: `${inquiryType ? `Inquiry type: ${inquiryType}\n` : ''}Name: ${name}\nEmail: ${email}\n${talent ? `Talent: ${talent}\n` : ''}${source ? `Heard about us via: ${source}${sourceDetail ? ` (${sourceDetail})` : ''}\n` : ''}\nMessage:\n${message}`,
     }),
   });
   if (!res.ok) {
@@ -1056,25 +1056,37 @@ async function sendContactEmail({ name, email, message, talent }) {
 }
 
 const insertMessage = db.prepare(`
-  INSERT INTO messages (name, email, message, talent, receivedAt) VALUES (?, ?, ?, ?, ?)
+  INSERT INTO messages (name, email, message, talent, source, sourceDetail, inquiryType, receivedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 `);
 
-// POST /api/contact  { name, email, message, talent? } — public, anyone can submit
+// The contact section's four options (client revision, Nov 2026). Anything
+// else — including a missing value from an older cached script.js — is
+// stored as '' rather than rejected.
+const INQUIRY_TYPES = ['Brand Partnerships', 'Talent Representation', 'Media Page Representation', 'General Inquiry'];
+
+// POST /api/contact  { name, email, message, talent?, source?, sourceDetail?, inquiryType? } — public, anyone can submit
 app.post('/api/contact', async (req, res) => {
   try {
     const { name, email, message, talent } = req.body;
     if (!name || !email || !message) {
       return res.status(400).json({ error: 'name, email, and message are required' });
     }
+    // "How did you hear about us?" — required by the site's forms, but kept
+    // optional HERE on purpose: a visitor still running a cached copy of the
+    // old script.js (which never sends it) shouldn't have their message
+    // rejected. Trimmed and length-capped since this is public input.
+    const source = typeof req.body.source === 'string' ? req.body.source.trim().slice(0, 60) : '';
+    const sourceDetail = typeof req.body.sourceDetail === 'string' ? req.body.sourceDetail.trim().slice(0, 200) : '';
+    const inquiryType = INQUIRY_TYPES.includes(req.body.inquiryType) ? req.body.inquiryType : '';
 
     const receivedAt = new Date().toISOString();
     // 1. Save first — this is the source of truth, independent of email working
-    insertMessage.run(name, email, message, talent || '', receivedAt);
+    insertMessage.run(name, email, message, talent || '', source, sourceDetail, inquiryType, receivedAt);
 
     // 2. Best-effort email notification — failure here does NOT fail the request
     if (RESEND_API_KEY && EMAIL_TO) {
       try {
-        await sendContactEmail({ name, email, message, talent });
+        await sendContactEmail({ name, email, message, talent, source, sourceDetail, inquiryType });
       } catch (mailErr) {
         console.error('Email notification failed (message was still saved):', mailErr.message);
         if (/testing emails|verify a domain|only send testing/i.test(mailErr.message || '')) {

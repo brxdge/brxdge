@@ -195,6 +195,26 @@ if (!managerColumns.includes('notes')) {
   db.exec(`ALTER TABLE managers ADD COLUMN notes TEXT NOT NULL DEFAULT ''`);
 }
 
+// Same pattern for contact messages: `source` (the "How did you hear about
+// us?" pick — Word of mouth, Instagram, TikTok, …) and `sourceDetail` (the
+// optional follow-up: who referred them / where exactly, for "Other").
+// Messages saved before this existed just keep '' for both.
+const messageColumns = db.prepare(`PRAGMA table_info(messages)`).all().map(c => c.name);
+if (!messageColumns.includes('source')) {
+  db.exec(`ALTER TABLE messages ADD COLUMN source TEXT NOT NULL DEFAULT ''`);
+}
+if (!messageColumns.includes('sourceDetail')) {
+  db.exec(`ALTER TABLE messages ADD COLUMN sourceDetail TEXT NOT NULL DEFAULT ''`);
+}
+// `inquiryType`: which of the contact section's four options the message
+// came through — Brand Partnerships, Talent Representation, Media Page
+// Representation or General Inquiry (client revision, Nov 2026). Older
+// messages keep '' (admin still reads the "[Inquiry type: …]" prefix the
+// site used to put in the message text).
+if (!messageColumns.includes('inquiryType')) {
+  db.exec(`ALTER TABLE messages ADD COLUMN inquiryType TEXT NOT NULL DEFAULT ''`);
+}
+
 // Same pattern for talents: `location` (the talent's own base location —
 // distinct from the audience-demographics fields) and `availableFor` (a
 // JSON-encoded array of booking types, e.g. ["Brand Deals","Appearances"])
