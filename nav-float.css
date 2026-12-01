@@ -1,0 +1,91 @@
+/* =========================================================
+   FLOATING NAV (Nov 2026 reference look)
+   A compact dark block floating at the top centre: menu button left, logo
+   centre, theme switch + round "work with us" button right. The page links
+   live in a drop-down panel under it. Always dark, on every page and theme.
+   Loaded after style.css, so these rules replace the old full-width bar.
+   ========================================================= */
+html .navbar{
+  top: 14px; left: 0; right: 0; width: min(680px, calc(100% - 28px)); margin: 0 auto;
+  padding: 9px 12px 9px 10px; column-gap: 12px;
+  background: rgba(7, 7, 9, 0.93);
+  backdrop-filter: blur(16px) saturate(150%); -webkit-backdrop-filter: blur(16px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 8px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35), 0 1px 0 rgba(255, 255, 255, 0.04) inset;
+  grid-template-columns: 1fr auto 1fr;
+}
+html .navbar.scrolled{ padding: 9px 12px 9px 10px; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35), 0 1px 0 rgba(255, 255, 255, 0.04) inset; }
+html .navbar .nav-links, html .navbar .mobile-top-link{ display: none !important; }
+html .navbar .brand{ gap: 9px; }
+html .navbar .brand-name{ font-size: 15px; letter-spacing: 0.22em; }
+html .navbar .right-group{ gap: 10px; }
+html .navbar .theme-switch{ display: flex; width: 52px; height: 28px; padding: 0 7px; }
+html .navbar .theme-switch-knob{ top: 2px; left: 2px; width: 22px; height: 22px; }
+html.dark-mode .navbar .theme-switch-knob{ transform: translateX(24px); }
+
+/* menu button */
+.nav-burger{
+  width: 40px; height: 40px; padding: 0; border: 0; border-radius: 6px; background: transparent; cursor: pointer;
+  display: grid; place-content: center; gap: 5px; color: #f0f0f0; transition: background 0.2s ease;
+}
+.nav-burger:hover{ background: rgba(255, 255, 255, 0.08); }
+.nav-burger:focus-visible, .nav-cta:focus-visible{ outline: 2px solid #e8eaf0; outline-offset: 2px; }
+.nav-burger span{ display: block; width: 20px; height: 2px; border-radius: 2px; background: currentColor; transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease; }
+.navbar.menu-open .nav-burger span:nth-child(1){ transform: translateY(7px) rotate(45deg); }
+.navbar.menu-open .nav-burger span:nth-child(2){ opacity: 0; }
+.navbar.menu-open .nav-burger span:nth-child(3){ transform: translateY(-7px) rotate(-45deg); }
+
+/* round action button (the reference's red play button, in brushed silver) */
+.nav-cta{
+  width: 36px; height: 36px; border-radius: 50%; flex: none; display: grid; place-items: center; text-decoration: none;
+  color: #0b0b0d; background: linear-gradient(145deg, #ffffff 0%, #c9cdd4 48%, #f1f2f4 100%);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4); transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.3s ease;
+}
+.nav-cta svg{ transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1); }
+.nav-cta:hover{ transform: scale(1.08); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5), 0 0 0 4px rgba(255, 255, 255, 0.08); }
+.nav-cta:hover svg{ transform: rotate(45deg); }
+
+/* drop-down panel */
+.nav-menu{
+  position: absolute; top: calc(100% + 8px); left: 0; right: 0; z-index: 2;
+  padding: clamp(22px, 4vh, 36px) clamp(22px, 4vw, 38px) clamp(18px, 3vh, 26px);
+  background: rgba(6, 6, 8, 0.99); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 8px;
+  backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 30px 70px rgba(0, 0, 0, 0.5);
+  visibility: hidden; opacity: 0; clip-path: inset(0 0 100% 0);
+  transition: clip-path 0.5s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.3s ease, visibility 0s linear 0.5s;
+}
+.navbar.menu-open .nav-menu{ visibility: visible; opacity: 1; clip-path: inset(0 0 0 0); transition-delay: 0s; }
+.nav-menu-list{ list-style: none; margin: 0 0 clamp(18px, 3vh, 28px); padding: 0; display: grid; gap: 2px; }
+.nav-menu-list a{
+  position: relative; display: inline-flex; align-items: center; gap: 0; padding: 6px 0;
+  font-family: 'Inter', 'Helvetica Neue', Arial, sans-serif; font-weight: 500; font-size: clamp(26px, 4.4vh, 38px);
+  line-height: 1.1; letter-spacing: 0.02em; text-transform: uppercase; color: #f2f2f2; text-decoration: none;
+  transition: color 0.2s ease, transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.nav-menu-list a::before{
+  content: ''; width: 0; margin-right: 0; height: 2px; background: #e8eaf0; transition: width 0.35s cubic-bezier(0.16, 1, 0.3, 1), margin-right 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.nav-menu-list a:hover, .nav-menu-list a:focus-visible{ color: #fff; transform: translateX(4px); outline: none; }
+.nav-menu-list a:hover::before, .nav-menu-list a:focus-visible::before, .nav-menu-list a.sw-nav-active::before{ width: 22px; margin-right: 12px; }
+.nav-menu-list a.sw-nav-active{ color: #fff; }
+.nav-menu-list li{ opacity: 0; transform: translateY(10px); transition: opacity 0.35s ease, transform 0.45s cubic-bezier(0.16, 1, 0.3, 1); }
+.navbar.menu-open .nav-menu-list li{ opacity: 1; transform: none; }
+.navbar.menu-open .nav-menu-list li:nth-child(1){ transition-delay: 0.10s; }
+.navbar.menu-open .nav-menu-list li:nth-child(2){ transition-delay: 0.15s; }
+.navbar.menu-open .nav-menu-list li:nth-child(3){ transition-delay: 0.20s; }
+.navbar.menu-open .nav-menu-list li:nth-child(4){ transition-delay: 0.25s; }
+.navbar.menu-open .nav-menu-list li:nth-child(5){ transition-delay: 0.30s; }
+.nav-menu-k{
+  margin: 0; padding-top: 14px; border-top: 1px solid rgba(255, 255, 255, 0.1);
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: rgba(255, 255, 255, 0.5);
+}
+.nav-menu-list a.sw-nav-active::after{ display: none; }
+
+@media (max-width: 420px){
+  html .navbar{ padding: 8px 10px 8px 6px; column-gap: 6px; }
+  html .navbar .brand-name{ display: none; }
+}
+@media (prefers-reduced-motion: reduce){
+  .nav-menu, .nav-menu-list li, .nav-burger span{ transition-duration: 0.01s !important; transition-delay: 0s !important; }
+}

@@ -806,6 +806,13 @@ async function loadRoster(){
     const match = rosterData.find(t => slugify(t.name) === requestedSlug);
     if(match) openMediakit(match.id, { updateUrl: false });
   }
+
+  // Deep link from the homepage's "Browse Our Talent & Pages" button
+  // (/talent#browse): open the full list, filters showing, straight away.
+  // Only talent.html has #viewAllTalentBtn, so this never fires elsewhere.
+  if(!requestedSlug && location.hash === '#browse' && document.getElementById('viewAllTalentBtn')){
+    openTalentRosterOverlay('All');
+  }
 }
 
 // Replace your existing saveRoster function
@@ -922,8 +929,13 @@ function buildTalentCard(t, index){
       </div>
     </div>
   `;
-  card.querySelector('.talent-photo').addEventListener('click', (e) => {
-    if(e.target.closest('.admin-controls')) return;
+  // The whole card opens the media kit (client revision, Nov 2026: it
+  // used to be the photo only, though the whole card showed a pointer).
+  // Its own buttons (View Media Kit, Add to Campaign, manager edit/delete)
+  // keep doing their own thing; keyboard users reach the card through the
+  // View Media Kit button.
+  card.addEventListener('click', (e) => {
+    if(e.target.closest('button, a, .admin-controls')) return;
     openMediakit(t.id);
   });
   card.querySelector('.tcf-viewmk').addEventListener('click', (e) => {
@@ -1402,32 +1414,49 @@ const talentRosterOverlay = document.getElementById('talentRosterOverlay');
 // "View All Talent" lives inside #roster, which only exists on talent.html
 // now — guard it so index.html (which no longer has this button) doesn't
 // throw and halt every top-level script below this point.
+// Client revision (Nov 2026): "Browse Our Talent & Pages" opens the full
+// list straight away — no gender-first popup in between. Niche / platform /
+// location / audience size are the filters now, shown up front in the list.
 const viewAllTalentBtn = document.getElementById('viewAllTalentBtn');
 if (viewAllTalentBtn) {
-  viewAllTalentBtn.addEventListener('click', () => {
-    talentFilterOverlay.classList.add('show');
+  viewAllTalentBtn.addEventListener('click', () => openTalentRosterOverlay('All'));
+}
+// The old gender popup only still exists in index.html's unused copy of
+// this markup, so everything about it is guarded.
+if (talentFilterOverlay) {
+  const talentFilterClose = document.getElementById('talentFilterClose');
+  if (talentFilterClose) talentFilterClose.addEventListener('click', () => talentFilterOverlay.classList.remove('show'));
+  talentFilterOverlay.querySelectorAll('.gender-option').forEach(btn => {
+    btn.addEventListener('click', () => {
+      talentFilterOverlay.classList.remove('show');
+      openTalentRosterOverlay(btn.dataset.gender);
+    });
   });
 }
-document.getElementById('talentFilterClose').addEventListener('click', () => talentFilterOverlay.classList.remove('show'));
-talentFilterOverlay.querySelectorAll('.gender-option').forEach(btn => {
-  btn.addEventListener('click', () => {
-    talentFilterOverlay.classList.remove('show');
-    openTalentRosterOverlay(btn.dataset.gender);
-  });
-});
 
-function openTalentRosterOverlay(gender){
+function openTalentRosterOverlay(gender, opts){
+  // Talent page: give the open list its own history entry (#browse) so
+  // the browser's Back button closes it (see closeTalentRosterOverlay).
+  if(!(opts && opts.updateUrl === false) && location.hash !== '#browse' && document.getElementById('viewAllTalentBtn')){
+    history.pushState({ trList: true }, '', location.pathname + location.search + '#browse');
+  }
   resetTrFilters();
   trVisibleCount = TR_PAGE_SIZE; // always start browsing from page 1
   trGenderFilter = gender || 'All';
   const searchInput = document.getElementById('talentSearchInput');
   if (searchInput) searchInput.value = '';
-  // Collapse the expanded-filters panel back down each time the overlay is
-  // freshly opened, same "start clean" behavior as the search box above.
+  // The filters (niche / platform / location / audience size) are the main
+  // way to narrow the list now, so they stay open — on talent.html the panel
+  // has no toggle any more. Where a toggle still exists (index.html's unused
+  // copy), keep the old collapse-on-open behaviour.
   const filtersPanel = document.getElementById('trFiltersPanel');
-  if (filtersPanel) filtersPanel.classList.remove('show');
   const filtersToggle = document.getElementById('trFiltersToggle');
-  if (filtersToggle) { filtersToggle.classList.remove('active'); filtersToggle.setAttribute('aria-expanded', 'false'); }
+  if (filtersPanel && filtersToggle) {
+    filtersPanel.classList.remove('show');
+    filtersToggle.classList.remove('active'); filtersToggle.setAttribute('aria-expanded', 'false');
+  } else if (filtersPanel) {
+    filtersPanel.classList.add('show');
+  }
   // Clear so this open's grid always builds+reveals immediately, rather than
   // fading out whatever the overlay happened to be showing last time.
   const grid = document.getElementById('talentRosterGrid');
@@ -1443,22 +1472,32 @@ function openTalentRosterOverlay(gender){
     talentRosterOverlay.classList.add('tr-in');
   }));
 
-  // "Build Your Preferred Talents" — a guided filter prompt, shown a beat
-  // after the grid so a visitor sees it populate first, then gets invited
-  // to narrow it down rather than only discovering the Filters toggle on
-  // their own. openTrBuildPopup() is defined further down and is a no-op
-  // where the popup doesn't exist (index.html never reaches this function
-  // in the first place, since nothing there can open the roster overlay).
-  setTimeout(openTrBuildPopup, 550);
+  // (The automatic "Build Your Preferred Talents" popup that used to open
+  // here was removed — the same filters are now always visible in the list.
+  // openTrBuildPopup() stays defined and is a no-op without its markup.)
 }
 
-function closeTalentRosterOverlay(){
+function closeTalentRosterOverlay(opts){
+  if(!talentRosterOverlay.classList.contains('show')) return;
   talentRosterOverlay.classList.remove('show');
   closeTrBuildPopup();
   setBodyScrollLocked(mediakitOverlay.classList.contains('show') ? 'hidden' : '');
+  // The list lives at #browse (client revision, Nov 2026) so the browser's
+  // Back button closes it instead of leaving the Talent page.
+  if(!(opts && opts.updateUrl === false) && location.hash === '#browse'){
+    leaveOverlayHistory('trList', location.pathname + location.search);
+  }
 }
 
-document.getElementById('trBack').addEventListener('click', closeTalentRosterOverlay);
+document.getElementById('trBack').addEventListener('click', () => closeTalentRosterOverlay());
+// Back/Forward: #browse in the URL means the list is open.
+window.addEventListener('popstate', () => {
+  if(!document.getElementById('viewAllTalentBtn')) return; // Talent page only
+  const wantList = location.hash === '#browse';
+  const isOpen = talentRosterOverlay.classList.contains('show');
+  if(isOpen && !wantList) closeTalentRosterOverlay({ updateUrl: false });
+  else if(!isOpen && wantList) openTalentRosterOverlay('All', { updateUrl: false });
+});
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   // Close the build popup first if it's the topmost thing open, rather
@@ -1627,7 +1666,9 @@ bgProgressDots.forEach((dot, i) => {
 });
 
 window.addEventListener('resize', () => {
-  if(!backgroundOverlay.classList.contains('show')) return;
+  // The homepage no longer has this overlay (Our Story was merged into the
+  // About Us section of the sideways layout), so guard against it missing.
+  if(!backgroundOverlay || !backgroundOverlay.classList.contains('show')) return;
   bgSyncEngineForViewport();
   if(bgEngineActive) bgMeasure();
 });
@@ -1637,6 +1678,7 @@ window.addEventListener('resize', () => {
 // never has to leave the full-page view.
 function renderTrGenderFilters(){
   const bar = document.getElementById('trGenderFilters');
+  if (!bar) return; // removed from talent.html (filters are niche/platform/location/size now)
   const genders = ['All', ...new Set(rosterData.map(t => t.gender).filter(Boolean))];
   bar.innerHTML = '<span class="chip-highlight" id="chipHighlight" aria-hidden="true"></span>';
   genders.forEach(g => {
@@ -2144,7 +2186,7 @@ function closeMediakit(opts){
   const heroActionsEl = document.getElementById('mkHeroActions');
   if(heroActionsEl) heroActionsEl.classList.remove('open');
   if(!opts || opts.updateUrl !== false){
-    history.pushState({}, '', location.pathname);
+    leaveOverlayHistory('talentId', location.pathname + location.hash);
   }
   document.title = 'BRXDGE | Talent Management for Creators';
 }
@@ -2211,6 +2253,17 @@ function stopMediakitLinesParallax(){
   if(mkLinesScrollHandler) mediakitOverlay.removeEventListener('scroll', mkLinesScrollHandler);
   mkLinesMouseHandler = null;
   mkLinesScrollHandler = null;
+}
+
+// Closing a pop-up that added its own history entry (a profile, an
+// article, the Talent & Pages list) steps BACK through history instead of
+// pushing yet another entry — otherwise pressing Back right after closing
+// would reopen what was just closed (client revision, Nov 2026). `key`
+// names the history.state field the opener set. Opened straight from a
+// link (no entry of ours), the URL is just tidied in place.
+function leaveOverlayHistory(key, cleanUrl){
+  if(history.state && history.state[key]) history.back();
+  else history.replaceState(null, '', cleanUrl);
 }
 
 // Handle the browser's Back/Forward buttons so they open/close the right
@@ -2312,10 +2365,12 @@ function buildBlogCard(p){
   card.href = 'javascript:void(0)';
   card.className = 'blog-card reveal-card';
   const isCaseStudy = p.postType === 'case-study';
-  const cover = p.coverImage && p.coverImage.trim() ? p.coverImage.trim()
-    : `https://api.dicebear.com/9.x/notionists/svg?seed=${encodeURIComponent(p.slug || p.title)}&backgroundColor=c8302c,f0c239,fff8e9`;
+  // Real cover photos only (client revision, Nov 2026) — no generated
+  // cartoon placeholder; a post without one just has no image.
+  const cover = p.coverImage && p.coverImage.trim() ? p.coverImage.trim() : '';
+  if(!cover) card.classList.add('no-cover');
   card.innerHTML = `
-    <img class="blog-card-cover" src="${escapeHtml(cover)}" alt="${escapeHtml(p.title)}" loading="lazy">
+    ${cover ? `<img class="blog-card-cover" src="${escapeHtml(cover)}" alt="${escapeHtml(p.title)}" loading="lazy">` : ''}
     <div class="blog-card-body">
       <span class="blog-card-date">${isCaseStudy ? 'Case Study' : 'Article'}${p.talentName ? ' • ' + escapeHtml(p.talentName) : ''}${blogPostDate(p) ? ' • ' + blogPostDate(p) : ''}</span>
       <span class="blog-card-title">${escapeHtml(p.title)}</span>
@@ -2389,7 +2444,7 @@ function renderArticlesGrid(){
 
 async function openBlogPost(postSummary, opts){
   if(!opts || opts.updateUrl !== false){
-    history.pushState({ blogSlug: postSummary.slug }, '', '?blog=' + postSummary.slug);
+    history.pushState({ blogSlug: postSummary.slug }, '', '?blog=' + postSummary.slug + location.hash);
   }
   document.title = `${postSummary.title} | BRXDGE`;
 
@@ -2476,7 +2531,7 @@ function closeBlogPost(opts){
   if(overlay) overlay.classList.remove('show');
   setBodyScrollLocked((mediakitOverlay && mediakitOverlay.classList.contains('show')) || (talentRosterOverlay && talentRosterOverlay.classList.contains('show')) ? 'hidden' : '');
   if(!opts || opts.updateUrl !== false){
-    history.pushState({}, '', location.pathname);
+    leaveOverlayHistory('blogSlug', location.pathname + location.hash);
   }
   document.title = 'BRXDGE | Talent Management for Creators';
 }
@@ -2502,8 +2557,10 @@ async function loadCampaigns(){
 function buildCampaignCard(c){
   const card = document.createElement('div');
   card.className = 'campaign-card reveal-card';
-  const cover = c.coverImage && c.coverImage.trim() ? c.coverImage.trim()
-    : `https://api.dicebear.com/9.x/notionists/svg?seed=${encodeURIComponent(c.id || c.brandName)}&backgroundColor=c8302c,f0c239,fff8e9`;
+  // Real campaign photos only (client revision, Nov 2026) — no generated
+  // cartoon placeholder; a campaign without one gets a text-only card.
+  const cover = c.coverImage && c.coverImage.trim() ? c.coverImage.trim() : '';
+  if(!cover) card.classList.add('no-cover');
   const deliverables = Array.isArray(c.deliverables) ? c.deliverables : [];
   const stats = [
     ['Reach', c.reach],
@@ -2511,7 +2568,7 @@ function buildCampaignCard(c){
   ].filter(([, v]) => v);
 
   card.innerHTML = `
-    <img class="campaign-card-cover" src="${escapeHtml(cover)}" alt="${escapeHtml(c.brandName)}" loading="lazy">
+    ${cover ? `<img class="campaign-card-cover" src="${escapeHtml(cover)}" alt="${escapeHtml(c.brandName)}" loading="lazy">` : ''}
     <div class="campaign-card-body">
       <div class="campaign-card-head">
         ${c.brandLogo ? `<img class="campaign-card-logo" src="${escapeHtml(c.brandLogo)}" alt="${escapeHtml(c.brandName)} logo" loading="lazy">` : ''}
@@ -2806,6 +2863,8 @@ if(campaignBriefForm){
 
     const campaignType = (briefCampaignTypeInput && briefCampaignTypeInput.value.trim()) || '';
     if(!campaignType){ showToast('Pick a campaign type'); return; }
+    if(!ensureSourcePicked(campaignBriefForm)) return;
+    const { source, sourceDetail } = readSourceField(campaignBriefForm);
 
     const btn = e.target.querySelector('button[type="submit"]');
     const originalLabel = btn.textContent;
@@ -2846,6 +2905,9 @@ if(campaignBriefForm){
           email: document.getElementById('briefEmail').value.trim(),
           talent: talentNames.join(', '),
           message,
+          source,
+          sourceDetail,
+          inquiryType: 'Brand Partnerships',
         }),
       });
       if(!res.ok) throw new Error('Request failed');
@@ -2853,6 +2915,7 @@ if(campaignBriefForm){
       showToast("Campaign request sent. We'll be in touch within 1 business day");
       e.target.reset();
       resetBriefPills();
+      resetSourceField(campaignBriefForm);
       castIds = [];
       saveCast();
       refreshCastButtons();
@@ -3519,7 +3582,7 @@ function openMediakit(id, opts){
   startMediakitLinesParallax();
 
   if(!opts || opts.updateUrl !== false){
-    history.pushState({ talentId: id }, '', '?talent=' + slugify(t.name));
+    history.pushState({ talentId: id }, '', '?talent=' + slugify(t.name) + location.hash);
   }
   document.title = `${t.name} | BRXDGE`;
 
@@ -4661,62 +4724,188 @@ async function deleteTalent(id){
 
 /* ---------------- CONTACT FORM (general inquiries, from the Contact Us section) ---------------- */
 
-// Inquiry type used to be a second self-segmentation step inside the form
-// itself (Brand/Creator/Other pills) — retired as redundant now that the
-// Creator/Management chooser tiles one step back already capture the same
-// choice. The hidden field below still carries it through to submission;
-// showContactForm() sets it directly instead of simulating a pill click.
+// LET'S CONNECT (client revision, Nov 2026): four inquiry types, picked
+// on the option cards in #contactChooser. The pick is sent to /api/contact
+// as `inquiryType` (its own column, shown in admin → Contact Responses)
+// instead of being folded into the message text as before.
+const INQUIRY_TYPES = ['Brand Partnerships', 'Talent Representation', 'Media Page Representation', 'General Inquiry'];
+// Short codes still used by older buttons/links (scrollToContactAs('Brand'),
+// openApplicationModal('Creator'), …) mapped to the four types.
+const INQUIRY_ALIASES = {
+  Brand: 'Brand Partnerships', Management: 'Brand Partnerships', Roster: 'Brand Partnerships',
+  Creator: 'Talent Representation', Talent: 'Talent Representation',
+  Page: 'Media Page Representation',
+  Other: 'General Inquiry', General: 'General Inquiry',
+};
+function resolveInquiryType(type){
+  if(INQUIRY_TYPES.includes(type)) return type;
+  return INQUIRY_ALIASES[type] || '';
+}
 const contactInquiryType = document.getElementById('contactInquiryType');
 const contactMessageField = document.getElementById('contactMessage');
-const DEFAULT_MESSAGE_PLACEHOLDER = 'Tell us about your brand or your content...';
+const DEFAULT_MESSAGE_PLACEHOLDER = 'Tell us a bit about what you need...';
 const INQUIRY_MESSAGE_PLACEHOLDERS = {
-  Brand: "Tell us about your brand and the kind of creator you're looking for...",
-  Creator: "Tell us about your content, your audience, and what you're looking for in representation...",
-  Other: "Tell us what's on your mind...",
+  'Brand Partnerships': "Tell us about your brand, the campaign and the kind of talent or pages you're looking for...",
+  'Talent Representation': "Tell us about your content, your audience and where you post (links help)...",
+  'Media Page Representation': "Tell us about your page: the name, platform, audience and a link...",
+  'General Inquiry': "Tell us what's on your mind...",
 };
+
+/* ---------------- "HOW DID YOU HEAR ABOUT US?" (every public lead form) ----------------
+   One single-select pill group per form — the main #contactForm, the
+   #contactPopupForm (Apply for Representation / Partner With BRXDGE / Get in
+   Touch about a talent / Request our full roster) and the #campaignBriefForm.
+   Each is a [data-source-field] block in the markup and they're all wired
+   here generically, so any future lead form only needs the same block.
+   The pick is mirrored into the block's hidden input; "Word of mouth" and
+   "Other" reveal a short follow-up box (who referred them / where exactly).
+   Sent to /api/contact as `source` + `sourceDetail` — their own columns in
+   the messages table (see db.js), so admin → Contact Responses can show a
+   per-message "Heard via" column and a count of where leads come from. */
+const SOURCE_DETAIL_PROMPTS = {
+  'Word of mouth': { label: 'Who referred you?', placeholder: 'e.g. a friend, a brand or a creator', required: false },
+  'Other':         { label: 'Where did you hear about us?', placeholder: 'e.g. a podcast or an article', required: true },
+};
+
+function setSourceDetail(field, source){
+  const detail = field.querySelector('.source-detail');
+  const detailInput = detail ? detail.querySelector('input') : null;
+  const detailLabel = field.querySelector('[data-source-detail-label]');
+  if(!detail || !detailInput) return;
+  const prompt = SOURCE_DETAIL_PROMPTS[source];
+  if(!prompt){
+    detail.hidden = true;
+    detailInput.value = '';
+    detailInput.required = false;
+    return;
+  }
+  if(detailLabel){
+    detailLabel.textContent = prompt.label + ' ';
+    if(!prompt.required){
+      const opt = document.createElement('span');
+      opt.className = 'field-optional';
+      opt.textContent = '(optional)';
+      detailLabel.appendChild(opt);
+    }
+  }
+  detailInput.placeholder = prompt.placeholder;
+  detailInput.required = prompt.required;
+  detail.hidden = false;
+}
+
+function initSourceFields(){
+  document.querySelectorAll('[data-source-field]').forEach(field => {
+    const hidden = field.querySelector('input[type="hidden"]');
+    const pills = field.querySelectorAll('[data-source]');
+    pills.forEach(pill => {
+      pill.addEventListener('click', () => {
+        pills.forEach(p => {
+          const on = p === pill;
+          p.classList.toggle('active', on);
+          p.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+        if(hidden) hidden.value = pill.dataset.source;
+        setSourceDetail(field, pill.dataset.source);
+      });
+    });
+  });
+}
+initSourceFields();
+
+// { source, sourceDetail } for whichever form is being submitted. The
+// follow-up text only counts while its box is actually showing.
+function readSourceField(form){
+  const field = form && form.querySelector('[data-source-field]');
+  if(!field) return { source: '', sourceDetail: '' };
+  const hidden = field.querySelector('input[type="hidden"]');
+  const detail = field.querySelector('.source-detail');
+  const detailInput = detail ? detail.querySelector('input') : null;
+  return {
+    source: hidden ? hidden.value.trim() : '',
+    sourceDetail: (detail && !detail.hidden && detailInput) ? detailInput.value.trim() : '',
+  };
+}
+
+// Required on every form, but checked here rather than with a native
+// `required` attribute — the answer lives on pill buttons + a hidden input,
+// which the browser's own validation can't flag. Same approach (toast +
+// bail out) as Campaign Type in the campaign brief.
+function ensureSourcePicked(form){
+  if(readSourceField(form).source) return true;
+  const field = form && form.querySelector('[data-source-field]');
+  if(!field) return true; // form without the block (e.g. stale cached HTML) — don't block it
+  showToast('Let us know how you heard about us');
+  field.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  const first = field.querySelector('[data-source]');
+  if(first) first.focus({ preventScroll: true });
+  return false;
+}
+
+// form.reset() can't clear this on its own: the pills are buttons, and a
+// hidden input's value isn't restored by reset() either.
+function resetSourceField(form){
+  const field = form && form.querySelector('[data-source-field]');
+  if(!field) return;
+  const hidden = field.querySelector('input[type="hidden"]');
+  if(hidden) hidden.value = '';
+  field.querySelectorAll('[data-source]').forEach(p => {
+    p.classList.remove('active');
+    p.setAttribute('aria-pressed', 'false');
+  });
+  setSourceDetail(field, '');
+}
 
 const contactForm = document.getElementById('contactForm');
 const contactSuccess = document.getElementById('contactSuccess');
 const contactChooser = document.getElementById('contactChooser');
 const contactFormBackBtn = document.getElementById('contactFormBack');
 
-// Chooser gate: two photo tiles (Creator / Management) shown first
-// instead of the form. Picking one hides the chooser, reveals the form,
-// and records the inquiry type (Management maps to the existing "Brand"
-// value — there's no separate backend category for it, and "Brand"/
-// company-side is what that value already means downstream).
-function showContactForm(type){
-  // #contact (and its form) lives only on index.html now — talent.html
-  // routes its own CTAs there via a cross-page link, so this is guarded
-  // rather than assuming the form is on the current page.
+// Chooser first: four option cards (each one whole button). Picking one
+// hides the list, shows the form titled with the pick, and records it.
+// `focus` moves keyboard focus into the form for card clicks; it's off
+// when another section's CTA jumps here (focus there would scroll).
+function showContactForm(type, focus){
+  // #contact (and its form) lives only on index.html — guarded so the
+  // talent page can share this file.
+  const resolved = resolveInquiryType(type) || 'General Inquiry';
   if(contactChooser) contactChooser.style.display = 'none';
   if(contactSuccess) contactSuccess.style.display = 'none';
   if(contactForm) contactForm.style.display = 'flex';
-  if(type){
-    if(contactInquiryType) contactInquiryType.value = type;
-    if(contactMessageField) contactMessageField.placeholder = INQUIRY_MESSAGE_PLACEHOLDERS[type] || DEFAULT_MESSAGE_PLACEHOLDER;
+  if(contactInquiryType) contactInquiryType.value = resolved;
+  const title = document.getElementById('contactFormType');
+  if(title) title.textContent = resolved;
+  if(contactMessageField) contactMessageField.placeholder = INQUIRY_MESSAGE_PLACEHOLDERS[resolved] || DEFAULT_MESSAGE_PLACEHOLDER;
+  if(focus){
+    const first = document.getElementById('contactName');
+    if(first) first.focus({ preventScroll: true });
   }
 }
 
-function showContactChooser(){
+function showContactChooser(focusType){
   if(contactForm) contactForm.style.display = 'none';
   if(contactSuccess) contactSuccess.style.display = 'none';
   if(contactChooser) contactChooser.style.display = 'block';
+  // Return focus to the option the visitor came from (keyboard users).
+  if(focusType && contactChooser){
+    const opt = contactChooser.querySelector(`[data-choose="${focusType}"]`);
+    if(opt) opt.focus({ preventScroll: true });
+  }
 }
 
 if(contactChooser){
-  contactChooser.querySelectorAll('.chooser-tile').forEach((tile) => {
-    tile.addEventListener('click', () => showContactForm(tile.dataset.choose));
+  contactChooser.querySelectorAll('[data-choose]').forEach((opt) => {
+    opt.addEventListener('click', () => showContactForm(opt.dataset.choose, true));
   });
 }
 
 if(contactFormBackBtn){
   contactFormBackBtn.addEventListener('click', () => {
-    // Clear the pre-selection so re-entering the form via a tile starts
-    // clean rather than carrying over the previous pick.
+    // Clear the pick (typed name/email/message stay, so switching to
+    // another option doesn't lose them).
+    const was = contactInquiryType ? contactInquiryType.value : '';
     if(contactInquiryType) contactInquiryType.value = '';
     if(contactMessageField) contactMessageField.placeholder = DEFAULT_MESSAGE_PLACEHOLDER;
-    showContactChooser();
+    showContactChooser(was);
   });
 }
 
@@ -4726,6 +4915,7 @@ if(contactFormBackBtn){
 if(contactForm){
   contactForm.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if(!ensureSourcePicked(contactForm)) return;
     const btn = e.target.querySelector('button[type="submit"]');
     const label = btn.querySelector('span');
     const originalLabel = label.textContent;
@@ -4733,24 +4923,37 @@ if(contactForm){
     try {
       const inquiryType = contactInquiryType ? contactInquiryType.value : '';
       const rawMessage = document.getElementById('contactMessage').value.trim();
+      const { source, sourceDetail } = readSourceField(contactForm);
       const res = await fetch(API + '/api/contact', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: document.getElementById('contactName').value.trim(),
           email: document.getElementById('contactEmail').value.trim(),
-          // Inquiry type is folded into the message text itself, rather than
-          // sent as a new field, so this works with the existing /api/contact
-          // endpoint as-is — no backend or database change required.
-          message: inquiryType ? `[Inquiry type: ${inquiryType}]\n\n${rawMessage}` : rawMessage,
+          message: rawMessage,
           talent: '',
+          source,
+          sourceDetail,
+          inquiryType,
         }),
       });
       if(!res.ok) throw new Error('Request failed');
       // Swap the whole form for an inline confirmation — more reassuring
       // than a toast alone for something as high-stakes as a lead form.
+      const sentTo = document.getElementById('contactEmail').value.trim();
+      const successText = document.getElementById('contactSuccessText');
+      if(successText){
+        // Wording from the copy review (Drew G, Nov 2026), plus the type
+        // and the address the reply goes to.
+        const about = inquiryType && inquiryType !== 'General Inquiry' ? ` about ${inquiryType.toLowerCase()}` : '';
+        successText.textContent = `Thanks for reaching out${about}. A real non-AI human on the team will get back to you at ${sentTo} within 1 business day.`;
+      }
       contactForm.style.display = 'none';
-      if(contactSuccess) contactSuccess.style.display = 'block';
+      if(contactSuccess){
+        contactSuccess.style.display = 'block';
+        const h = contactSuccess.querySelector('h3');
+        if(h) h.focus({ preventScroll: true });
+      }
     } catch(err){
       console.error(err);
       showToast("Couldn't send right now. Please try again in a moment");
@@ -4764,20 +4967,25 @@ const contactSendAnotherBtn = document.getElementById('contactSendAnother');
 if(contactSendAnotherBtn){
   contactSendAnotherBtn.addEventListener('click', () => {
     contactForm.reset();
+    resetSourceField(contactForm);
     if(contactInquiryType) contactInquiryType.value = '';
     if(contactMessageField) contactMessageField.placeholder = DEFAULT_MESSAGE_PLACEHOLDER;
-    // Back to the chooser rather than straight to the form — the pill
-    // selection was just cleared, so re-picking a tile is the natural
-    // next step instead of landing on an unselected form.
-    showContactChooser();
+    // Back to the four options — the pick was just cleared, so choosing
+    // again is the natural next step.
+    showContactChooser(INQUIRY_TYPES[0]);
   });
 }
 
 /* ---------------- CONTACT POPUP MODAL (opened from "Get in Touch" on a profile) ---------------- */
 const contactOverlay = document.getElementById('contactOverlay');
 document.getElementById('contactClose').addEventListener('click', () => contactOverlay.classList.remove('show'));
+// Which of the four inquiry types this pop-up is sending as — set by
+// openContactModal() (booking a talent = Brand Partnerships) and
+// openApplicationModal(type).
+let contactPopupInquiryType = 'General Inquiry';
 
 function openContactModal(talentName){
+  contactPopupInquiryType = talentName ? 'Brand Partnerships' : 'General Inquiry';
   document.getElementById('contactModalTitle').textContent = talentName ? `Get In Touch about ${talentName}` : 'Get In Touch';
   document.getElementById('contactModalSub').textContent = talentName
     ? `Interested in booking ${talentName}? Send a message and a real human on the team will get back to you.`
@@ -4788,6 +4996,8 @@ function openContactModal(talentName){
 
 document.getElementById('contactPopupForm').addEventListener('submit', async (e) => {
   e.preventDefault();
+  if(!ensureSourcePicked(e.target)) return;
+  const { source, sourceDetail } = readSourceField(e.target);
   const btn = e.target.querySelector('button[type="submit"]');
   const originalLabel = btn.textContent;
   btn.disabled = true; btn.textContent = 'Sending…';
@@ -4800,12 +5010,16 @@ document.getElementById('contactPopupForm').addEventListener('submit', async (e)
         email: document.getElementById('contactPopupEmail').value.trim(),
         message: document.getElementById('contactPopupMessage').value.trim(),
         talent: document.getElementById('contactPopupTalent').value,
+        source,
+        sourceDetail,
+        inquiryType: contactPopupInquiryType,
       }),
     });
     if(!res.ok) throw new Error('Request failed');
     contactOverlay.classList.remove('show');
     showToast("Message sent. We'll get back to you soon");
     e.target.reset();
+    resetSourceField(e.target);
   } catch(err){
     console.error(err);
     showToast("Couldn't send right now. Please try again in a moment");
@@ -4816,6 +5030,9 @@ document.getElementById('contactPopupForm').addEventListener('submit', async (e)
 
 /* ---------------- SMOOTH SCROLL TO SECTION (used by inline onclick handlers) ---------------- */
 function scrollToSection(id){
+  // Sideways homepage (sideways.js): sections sit side by side, so move
+  // along the horizontal track instead of scrolling the page down.
+  if(window.brxSideways && window.brxSideways.jumpTo(id)) return;
   const el = document.getElementById(id);
   if(el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
@@ -4841,11 +5058,14 @@ const SECTION_ROUTES = { home: 'home', about: 'about', services: 'what-we-do', c
 // match, without a real navigation — history.pushState() still creates a
 // normal history entry, so the browser's Back/Forward buttons work exactly
 // like they would for a real page (see the popstate listener below).
+// The path the homepage last moved to (see the popstate listener below).
+let lastRoutePath = location.pathname;
 function navigateToRoute(route){
   const id = SECTION_ROUTES[route];
   if(!id) return false;
   scrollToSection(id);
   if(location.pathname !== '/' + route) history.pushState({ route }, '', '/' + route);
+  lastRoutePath = location.pathname;
   return true;
 }
 
@@ -4876,7 +5096,13 @@ document.addEventListener('click', (e) => {
 // A pushState navigation never fires a real page load, so Back/Forward
 // between clean paths (Home -> About -> Back) has to be re-synced by hand —
 // this is that: land back on whichever section the URL now points at.
+// Only when the PATH changed, though: Back that just closes a profile or
+// article (?talent= / ?blog= on the same path) must leave the visitor
+// where they were (client revision, Nov 2026 — it used to jump them to
+// whichever section the path named).
 window.addEventListener('popstate', () => {
+  if(location.pathname === lastRoutePath) return;
+  lastRoutePath = location.pathname;
   const route = location.pathname.replace(/^\//, '');
   scrollToSection(SECTION_ROUTES[route] || 'home');
 });
@@ -4896,19 +5122,18 @@ window.addEventListener('popstate', () => {
     // waits on. A short delay is enough since this only needs layout to
     // have settled, not every image to have finished downloading.
     setTimeout(() => {
+      // Sideways homepage: land on the section along the horizontal track.
+      if(window.brxSideways && window.brxSideways.jumpTo(id, { instant: true })) return;
       const el = document.getElementById(id);
       if(el) el.scrollIntoView({ block: 'start' });
     }, 50);
   });
 })();
 
-// Used by the "Build Your Campaign →" (For Brands) and "Apply for
-// Representation →" (For Creators) CTAs — scrolls to the contact section
-// AND skips straight past the Creator/Management chooser to the form,
-// pre-selecting its Brand/Creator inquiry pill, since the visitor's
-// intent was already declared by which CTA they clicked. Reuses
-// showContactForm() (see the chooser wiring above) instead of duplicating
-// the reveal/pre-select logic here.
+// Used by the Brands / Pages / Talent CTAs — jumps to Let's Connect AND
+// skips the four options straight to the form for that inquiry type,
+// since the visitor already said who they are. `type` is one of the four
+// types or a short code ('Brand', 'Page', 'Creator').
 function scrollToContactAs(type){
   navigateToRoute('contact');
   showContactForm(type);
@@ -4948,6 +5173,7 @@ const APPLICATION_MODAL_COPY = {
 };
 function openApplicationModal(type){
   const copy = APPLICATION_MODAL_COPY[type] || APPLICATION_MODAL_COPY.Creator;
+  contactPopupInquiryType = resolveInquiryType(type) || 'General Inquiry';
   document.getElementById('contactModalTitle').textContent = copy.title;
   document.getElementById('contactModalSub').textContent = copy.sub;
   document.getElementById('contactPopupTalent').value = '';

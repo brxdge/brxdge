@@ -69,7 +69,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,700;12..96,800;12..96,900&family=Inter:wght@400;500;600;700;800;900&family=Space+Mono:wght@400;700&family=Cormorant+Garamond:ital,wght@0,400;1,600&family=Montserrat:wght@900&family=Arimo:wght@400;700;800&family=Noto+Sans+Georgian:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=76">
+<link rel="stylesheet" href="style.css?v=80">
+<link rel="stylesheet" href="nav-float.css?v=3">
 <script>
   // Applied before first paint so the loader/site never flashes the wrong theme.
   (function () {
@@ -206,16 +207,10 @@
 
 <!-- NAVBAR -->
 <nav class="navbar" id="navbar">
-  <!-- Left column -->
+  <!-- Left column: menu button (the links live in the drop-down panel, floating-nav
+       look from the Nov 2026 reference) -->
   <div class="nav-col nav-col-left">
-    <div class="nav-links left-links">
-      <a href="/home"><span>Home</span></a>
-      <a href="/about"><span>About</span></a>
-      <a href="#" id="navStoryBtn"><span>Our Story</span></a>
-      <a href="#roster"><span>Talent</span></a>
-    </div>
-    <!-- Mobile-only: single "Contact" link shown top-left instead of the full nav-links list -->
-    <a href="/contact" class="mobile-top-link">Contact</a>
+    <button type="button" class="nav-burger" id="navBurger" aria-expanded="false" aria-controls="navMenu" aria-label="Open menu"><span></span><span></span><span></span></button>
   </div>
 
   <!-- Center Logo -->
@@ -239,10 +234,6 @@
 
   <!-- Right column -->
   <div class="nav-col nav-col-right right-group">
-    <div class="nav-links right-links">
-      <a href="/services"><span>Services</span></a>
-      <a href="/contact"><span>Contact</span></a>
-    </div>
 
     <!-- NAV TALENTS — shows the current campaign cast (talent added via the
          "+ Add to Campaign" button on each talent card). Hidden until the
@@ -273,13 +264,27 @@
       <svg class="ts-icon ts-icon-moon" width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
       <span class="theme-switch-knob" aria-hidden="true"></span>
     </button>
+  
+    <a class="nav-cta" href="/contact" aria-label="Work with BRXDGE"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+</div>
+
+  <!-- Drop-down menu panel -->
+  <div class="nav-menu" id="navMenu" aria-hidden="true">
+    <ul class="nav-menu-list">
+      <li><a href="/home"><span>Home</span></a></li>
+      <li><a href="/about"><span>Our Story</span></a></li>
+      <li><a href="#roster"><span>Talent</span></a></li>
+      <li><a href="/services"><span>Services</span></a></li>
+      <li><a href="/contact"><span>Contact</span></a></li>
+    </ul>
+    <p class="nav-menu-k">Brands &middot; Pages &middot; Talent</p>
   </div>
 </nav>
 
 <!-- MOBILE BOTTOM TAB BAR (replaces the old hamburger + slide-down menu below 860px) -->
 <nav class="mobile-tabbar" id="mobileTabbar">
   <a href="/home">Home</a>
-  <a href="/about">About</a>
+  <a href="/about">Our Story</a>
   <a href="#roster">Talent</a>
   <a href="/services">Services</a>
   <button class="theme-switch" id="themeToggleMobile" aria-label="Toggle dark mode" role="switch" aria-checked="false" type="button">
@@ -314,9 +319,8 @@
     </div>
     <div class="roster-grid" id="rosterGrid"></div>
     <div class="view-all-wrap">
-      <p class="view-all-prompt">Do you want to see the full roster?</p>
-      <button class="btn btn-ghost view-all-btn" id="viewAllTalentBtn">
-        <span>Click here to view all Talents</span>
+      <button class="btn btn-primary view-all-btn" id="viewAllTalentBtn">
+        <span>Browse Our Talent &amp; Pages</span>
         <svg class="view-all-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
     </div>
@@ -463,7 +467,7 @@
       <span class="brand-name">BRXDGE</span>
     </div>
     <div class="footer-links">
-      <a href="/home">Home</a><a href="/about">About</a><a href="#roster">Talent</a>
+      <a href="/home">Home</a><a href="/about">Our Story</a><a href="#roster">Talent</a>
       <a href="/services">Services</a><a href="/contact">Contact</a>
       <button type="button" class="footer-faq-link" id="faqTrigger" aria-expanded="false" aria-controls="faqPanel">FAQ</button>
     </div>
@@ -504,7 +508,7 @@
           <span>Can I request multiple creators?</span>
           <svg class="faq-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
-        <div class="faq-answer"><p>Yes, most campaigns run with a small cast rather than a single creator. Build your roster from the talent directory and send it over as one brief.</p></div>
+        <div class="faq-answer"><p>Yes, most campaigns run with a small cast rather than a single creator. Build your roster from the talent directory.</p></div>
       </div>
       <div class="faq-item">
         <button type="button" class="faq-question" aria-expanded="false">
@@ -579,6 +583,29 @@
       <div class="field"><label for="contactPopupName">Name</label><input type="text" id="contactPopupName" required></div>
       <div class="field"><label for="contactPopupEmail">Email</label><input type="email" id="contactPopupEmail" required></div>
       <div class="field"><label for="contactPopupMessage">Message</label><textarea id="contactPopupMessage" required placeholder="Tell us about your brand or your content..."></textarea></div>
+      <!-- "How did you hear about us?" — single-select pills (same look as
+           Campaign Type). "Word of mouth" and "Other" reveal the short
+           follow-up box below. Wired generically by initSourceFields() in
+           script.js via [data-source-field]; sent to /api/contact as
+           source + sourceDetail and shown in admin → Contact Responses. -->
+      <div class="field source-field" data-source-field>
+        <label id="contactPopupSourceLabel">How did you hear about us?</label>
+        <input type="hidden" id="contactPopupSource" value="">
+        <div class="inquiry-toggle" role="group" aria-labelledby="contactPopupSourceLabel">
+          <button type="button" class="inquiry-pill" data-source="Word of mouth" aria-pressed="false">Word of mouth</button>
+          <button type="button" class="inquiry-pill" data-source="Instagram" aria-pressed="false">Instagram</button>
+          <button type="button" class="inquiry-pill" data-source="TikTok" aria-pressed="false">TikTok</button>
+          <button type="button" class="inquiry-pill" data-source="YouTube" aria-pressed="false">YouTube</button>
+          <button type="button" class="inquiry-pill" data-source="LinkedIn" aria-pressed="false">LinkedIn</button>
+          <button type="button" class="inquiry-pill" data-source="Google search" aria-pressed="false">Google search</button>
+          <button type="button" class="inquiry-pill" data-source="Event" aria-pressed="false">Event</button>
+          <button type="button" class="inquiry-pill" data-source="Other" aria-pressed="false">Other</button>
+        </div>
+        <div class="source-detail" hidden>
+          <label for="contactPopupSourceDetail" data-source-detail-label>Who referred you?</label>
+          <input type="text" id="contactPopupSourceDetail" maxlength="200" autocomplete="off">
+        </div>
+      </div>
       <div class="modal-actions">
         <button type="submit" class="btn btn-primary">Send Message</button>
       </div>
@@ -656,6 +683,24 @@
       </div>
 
       <div class="field"><label for="briefMessage">Additional Information <span class="field-optional">(optional)</span></label><textarea id="briefMessage" placeholder="Creative direction, must-haves, examples you like..."></textarea></div>
+      <div class="field source-field" data-source-field>
+        <label id="briefSourceLabel">How did you hear about us?</label>
+        <input type="hidden" id="briefSource" value="">
+        <div class="inquiry-toggle" role="group" aria-labelledby="briefSourceLabel">
+          <button type="button" class="inquiry-pill" data-source="Word of mouth" aria-pressed="false">Word of mouth</button>
+          <button type="button" class="inquiry-pill" data-source="Instagram" aria-pressed="false">Instagram</button>
+          <button type="button" class="inquiry-pill" data-source="TikTok" aria-pressed="false">TikTok</button>
+          <button type="button" class="inquiry-pill" data-source="YouTube" aria-pressed="false">YouTube</button>
+          <button type="button" class="inquiry-pill" data-source="LinkedIn" aria-pressed="false">LinkedIn</button>
+          <button type="button" class="inquiry-pill" data-source="Google search" aria-pressed="false">Google search</button>
+          <button type="button" class="inquiry-pill" data-source="Event" aria-pressed="false">Event</button>
+          <button type="button" class="inquiry-pill" data-source="Other" aria-pressed="false">Other</button>
+        </div>
+        <div class="source-detail" hidden>
+          <label for="briefSourceDetail" data-source-detail-label>Who referred you?</label>
+          <input type="text" id="briefSourceDetail" maxlength="200" autocomplete="off">
+        </div>
+      </div>
 
       <div class="modal-actions">
         <button type="submit" class="btn btn-primary">Submit Campaign Request</button>
@@ -671,80 +716,11 @@
   <div class="modal tw-modal" id="talentModalBody"></div>
 </div>
 
-<!-- TALENT FILTER POPUP (opened from "View All Talent" on the roster) -->
-<div class="modal-overlay" id="talentFilterOverlay">
-  <div class="modal talent-filter-modal">
-    <button class="modal-close" id="talentFilterClose">&times;</button>
-    <h3>View All Talent</h3>
-    <p class="sub">Choose who you'd like to see across the full roster.</p>
-    <div class="gender-options">
-      <button type="button" class="gender-option" data-gender="All">
-        <span class="go-label">All</span>
-        <span class="go-sub">Everyone on the roster</span>
-      </button>
-      <button type="button" class="gender-option" data-gender="Female">
-        <span class="go-label">Female</span>
-        <span class="go-sub">Female talent only</span>
-      </button>
-      <button type="button" class="gender-option" data-gender="Male">
-        <span class="go-label">Male</span>
-        <span class="go-sub">Male talent only</span>
-      </button>
-    </div>
-  </div>
-</div>
+<!-- (The gender-first "View All Talent" popup and the automatic "Build Your
+     Preferred Talents" popup were removed — "Browse Our Talent & Pages"
+     opens the full list straight away, filters already showing.) -->
 
-<!-- BUILD YOUR PREFERRED TALENTS — a guided filter prompt that pops up on
-     top of the full roster a beat after it appears (right after the gender
-     pick), inviting a visitor to narrow things down instead of only
-     discovering the "Filters" toggle on their own. talent.html-only:
-     Contact popup, unlike this, and the rest of the roster overlay stay in
-     the shared chrome, but this one has no reason to exist on index.html
-     (there's no roster to build a shortlist from there), so its wiring in
-     script.js is guarded rather than duplicating this markup there too.
-     Every control here shares the exact same filter state (trNicheFilter,
-     trPlatformFilters, etc.) as the inline "Filters" panel below — see
-     renderTrExpandedFilters() in script.js, which rebuilds both sets of
-     controls together on every change so they can never drift out of
-     sync. -->
-<div class="modal-overlay" id="trBuildOverlay">
-  <div class="modal trb-modal">
-    <button class="modal-close" id="trBuildClose" aria-label="Close">&times;</button>
-    <h3>Build Your Preferred Talents</h3>
-    <p class="sub">Narrow the roster down to exactly what you're looking for. You can always fine-tune this later from the Filters button.</p>
-    <div class="trb-filters-grid">
-      <div class="tr-filter-group">
-        <label class="tr-filter-label" for="trbNicheSelect">Niche</label>
-        <select class="tr-filter-select" id="trbNicheSelect"></select>
-      </div>
-      <div class="tr-filter-group">
-        <label class="tr-filter-label" for="trbLocationSelect">Location</label>
-        <select class="tr-filter-select" id="trbLocationSelect"></select>
-      </div>
-      <div class="tr-filter-group">
-        <label class="tr-filter-label" for="trbAudienceSizeSelect">Audience Size</label>
-        <select class="tr-filter-select" id="trbAudienceSizeSelect"></select>
-      </div>
-      <div class="tr-filter-group tr-filter-group--wide">
-        <label class="tr-filter-label">Platform</label>
-        <div class="filters tr-chip-multi" id="trbPlatformFilters"></div>
-      </div>
-      <div class="tr-filter-group tr-filter-group--wide">
-        <label class="tr-filter-label">Available For</label>
-        <div class="filters tr-chip-multi" id="trbAvailabilityFilters"></div>
-      </div>
-    </div>
-    <div class="modal-actions">
-      <button type="button" class="btn btn-ghost" id="trBuildSkip">Skip, show me everyone</button>
-      <button type="button" class="btn btn-primary" id="trBuildApply">
-        <span>Show My Talents</span>
-        <svg class="view-all-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      </button>
-    </div>
-  </div>
-</div>
-
-<!-- TALENT ROSTER FULL VIEW (opened from the "View All Talent" filter popup) -->
+<!-- TALENT & PAGES FULL VIEW (opened by "Browse Our Talent & Pages") -->
 <div class="mediakit-overlay talent-roster-overlay" id="talentRosterOverlay">
   <div class="roster-ambient" aria-hidden="true">
     <span class="roster-orb roster-orb-1"></span>
@@ -754,7 +730,7 @@
     <!-- Client revision: icon-only close button instead of the "Back to
          Roster" pill — same X-icon-circle treatment already used for
          #bgBack (see .tr-back-close / .bg-back-close in style.css). -->
-    <button class="mk-back tr-back-close" id="trBack" aria-label="Close">
+    <button class="mk-back tr-back-close mk-close" id="trBack" aria-label="Close">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
     </button>
 
@@ -795,27 +771,21 @@
         <p class="tr-sub" id="trSub">Showing all talent</p>
       </div>
       <span class="featured-italic" data-text="BRXDGE">BRXDGE</span>
-      <span class="profiles-bold" data-text="TALENT ROSTER">TALENT ROSTER</span>
+      <span class="profiles-bold" data-text="TALENT &amp; PAGES">TALENT &amp; PAGES</span>
     </div>
 
-    <div class="filters tr-gender-filters tr-anim-item" id="trGenderFilters"></div>
 
     <!-- Client revision: rebuilt as a minimal editorial toolbar per the
          client's reference screenshots — three zones (Show Filters +
          search / live profile count / Sort by + View toggle) over a
          full-width divider. Every pre-existing id (#talentSearchInput,
-         #talentSearchClear, #trFiltersToggle, #trFiltersBadge,
+         #talentSearchClear,
          #trViewToggle + its buttons) is unchanged, just re-homed into the
          new .tr-toolbar-left/-center/-right zones — see .talent-search-wrap
          / .tr-toolbar-* in style.css and the new #trSort wiring + trSortMode
          in script.js. -->
     <div class="talent-search-wrap tr-anim-item" id="talentSearchWrap">
       <div class="tr-toolbar-left">
-        <button type="button" class="tr-filters-toggle" id="trFiltersToggle" aria-expanded="false" aria-controls="trFiltersPanel">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-          Show Filters
-          <span class="tr-filters-badge" id="trFiltersBadge">0</span>
-        </button>
         <div class="talent-search">
           <svg class="talent-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2"/>
@@ -869,15 +839,18 @@
 
     <div class="tr-toolbar-divider" aria-hidden="true"></div>
 
-    <!-- Niche / platform / audience size / location / availability —
-         collapsed behind the "Filters" toggle above so the default view
-         stays as clean as the old gender-chips-only layout. Gender itself
-         stays as its own always-visible chip row (trGenderFilters above)
-         since it was already there and reads best up top. -->
-    <div class="tr-filters-panel" id="trFiltersPanel">
+    <!-- Primary filters (client revision): niche, platform, location and
+         audience size, always visible — replaced the gender-first popup and
+         chips. Options are built from the live roster by
+         renderTrExpandedFilters() in script.js, so only real values show. -->
+    <div class="tr-filters-panel tr-filters-panel--primary show" id="trFiltersPanel" role="group" aria-label="Filter talent and pages">
       <div class="tr-filter-group">
         <label class="tr-filter-label" for="trNicheSelect">Niche</label>
         <select class="tr-filter-select" id="trNicheSelect"></select>
+      </div>
+      <div class="tr-filter-group tr-filter-group--platform">
+        <span class="tr-filter-label" id="trPlatformLabel">Platform</span>
+        <div class="filters tr-chip-multi" id="trPlatformFilters" role="group" aria-labelledby="trPlatformLabel"></div>
       </div>
       <div class="tr-filter-group">
         <label class="tr-filter-label" for="trLocationSelect">Location</label>
@@ -886,14 +859,6 @@
       <div class="tr-filter-group">
         <label class="tr-filter-label" for="trAudienceSizeSelect">Audience Size</label>
         <select class="tr-filter-select" id="trAudienceSizeSelect"></select>
-      </div>
-      <div class="tr-filter-group tr-filter-group--wide">
-        <label class="tr-filter-label">Platform</label>
-        <div class="filters tr-chip-multi" id="trPlatformFilters"></div>
-      </div>
-      <div class="tr-filter-group tr-filter-group--wide">
-        <label class="tr-filter-label">Available For</label>
-        <div class="filters tr-chip-multi" id="trAvailabilityFilters"></div>
       </div>
       <button type="button" class="tr-filters-clear" id="trClearFilters">Clear all filters</button>
     </div>
@@ -970,7 +935,7 @@
       </div>
 
       <div class="footer-links">
-        <a href="/home">Home</a><a href="/about">About</a>
+        <a href="/home">Home</a><a href="/about">Our Story</a>
         <a href="/services">Services</a><a href="/contact">Contact</a>
       </div>
     </div>
@@ -978,116 +943,8 @@
   </footer>
 </div>
 
-<!-- COMPANY BACKGROUND — opened from the About section's "See Our
-     Background" button (#viewBackgroundBtn). Horizontal-scroll story with
-     3 main panels (Manifesto / Where We Are Now / The Team) bridged by
-     2 narrow photo "connectors". See the big CSS comment above
-     ".background-overlay" in style.css for how the scroll mechanics work,
-     and initBackground()/updateBgTrack() in script.js for the JS side.
-     The Team panel reuses the #managersGrid container and initManagers()
-     render logic that used to live in the homepage's standalone #managers
-     section (moved here wholesale, in place of the old placeholder
-     Founders panel) — see the top of the MANAGERS section in style.css
-     for how that render logic changed (single column, photo inside each
-     card) in a later revision. -->
-<div class="mediakit-overlay background-overlay" id="backgroundOverlay">
-  <button class="mk-back bg-back-close" id="bgBack" aria-label="Close">
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-  </button>
-
-  <div class="bg-progress" id="bgProgress" aria-hidden="true">
-    <button type="button" class="bg-progress-dot" data-bg-dot="0" aria-label="Manifesto"></button>
-    <button type="button" class="bg-progress-dot" data-bg-dot="1" aria-label="Where We Are Now"></button>
-    <button type="button" class="bg-progress-dot" data-bg-dot="2" aria-label="The Team"></button>
-  </div>
-
-  <div class="bg-scrollpad" id="bgScrollPad">
-    <div class="bg-stage" id="bgStage">
-      <div class="bg-track" id="bgTrack">
-
-        <!-- PANEL 1 — MANIFESTO -->
-        <section class="bg-panel" data-bg-panel="0">
-          <div class="bg-panel-inner">
-            <div class="bg-panel-content">
-              <div class="bg-kicker">Our Manifesto</div>
-              <h2 class="bg-headline">We built the bridge we wished existed.</h2>
-              <p class="bg-lede">Every creator we work with has a story about a brand deal that fell through, a contract nobody explained, or a DM that went unanswered for three weeks. BRXDGE exists to be the opposite of that, end to end.</p>
-              <p class="bg-lede">No templates. No roster-padding. No creator treated like a line item on someone else's media kit. We measure our own success by how far the people we represent get to go.</p>
-              <div class="bg-pillars">
-                <div class="bg-pillar">
-                  <div class="bg-pillar-num">01</div>
-                  <div class="bg-pillar-title">Transparency First</div>
-                  <div class="bg-pillar-desc">Real numbers, real terms, nothing buried in fine print.</div>
-                </div>
-                <div class="bg-pillar">
-                  <div class="bg-pillar-num">02</div>
-                  <div class="bg-pillar-title">Creator-Led Strategy</div>
-                  <div class="bg-pillar-desc">Built around your audience, never a template.</div>
-                </div>
-                <div class="bg-pillar">
-                  <div class="bg-pillar-num">03</div>
-                  <div class="bg-pillar-title">Real Relationships</div>
-                  <div class="bg-pillar-desc">Hands-on management, not a ticket queue.</div>
-                </div>
-                <div class="bg-pillar">
-                  <div class="bg-pillar-num">04</div>
-                  <div class="bg-pillar-title">Long-Term Growth</div>
-                  <div class="bg-pillar-desc">Careers we build for years, not one campaign.</div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <div class="bg-connector" data-bg-connector="0">
-          <img class="bg-connector-img" src="https://picsum.photos/seed/brxdge-bg-connector-1/700/1400" alt="" loading="lazy">
-          <div class="bg-connector-fade" aria-hidden="true"></div>
-          <span class="bg-connector-caption">Where It Started</span>
-        </div>
-
-        <!-- PANEL 2 — WHERE WE ARE NOW (formerly "About Us") -->
-        <section class="bg-panel" data-bg-panel="1">
-          <div class="bg-panel-inner">
-            <div class="bg-panel-content">
-              <div class="bg-kicker">Where We Are Now</div>
-              <h2 class="bg-headline">Hands-on management, without the corporate feel.</h2>
-              <p class="bg-lede">We handle everything from content strategy and audience growth to contract negotiation and brand matchmaking, so our talent can spend their time making things people actually want to watch, not managing spreadsheets.</p>
-              <p class="bg-lede">Every creator on our roster gets a strategy built around their actual audience, not a template pulled from someone else's playbook.</p>
-            </div>
-          </div>
-        </section>
-
-        <div class="bg-connector" data-bg-connector="1">
-          <img class="bg-connector-img" src="https://picsum.photos/seed/brxdge-bg-connector-3/700/1400" alt="" loading="lazy">
-          <div class="bg-connector-fade" aria-hidden="true"></div>
-          <span class="bg-connector-caption">Who's Behind It</span>
-        </div>
-
-        <!-- PANEL 3 — THE TEAM (managers, moved in from the homepage's old
-             standalone #managers section; replaces the former placeholder
-             Founders panel). #managersGrid is the exact same container
-             initManagers() in script.js already renders into — see the
-             top-of-file comment on #backgroundOverlay. -->
-        <section class="bg-panel" data-bg-panel="2">
-          <div class="bg-panel-inner">
-            <div class="bg-panel-content">
-              <div class="bg-kicker">The Team</div>
-              <h2 class="bg-headline">The managers behind every deal.</h2>
-              <p class="bg-lede">Not a ticket queue, a small team of people who actually pick up the phone.</p>
-              <div class="managers-grid" id="managersGrid"></div>
-            </div>
-          </div>
-        </section>
-
-      </div>
-    </div>
-  </div>
-
-  <div class="bg-scrollcue" id="bgScrollCue" aria-hidden="true">
-    <span>Scroll to explore</span>
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-  </div>
-</div>
+<!-- (The "Our Story" overlay was merged into the About Us section of the
+     sideways homepage — the nav's "About Us" link goes there.) -->
 
 <!-- MEDIA KIT FULL VIEW -->
 <div class="mediakit-overlay" id="mediakitOverlay">
@@ -1129,9 +986,10 @@
       </g>
     </svg>
   </div>
-  <button class="mk-back" id="mkBack">
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M15 5l-7 7 7 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    Back to Roster
+  <!-- Close sits top-right like every other pop-up (client revision,
+       Nov 2026); it was a "Back to Roster" pill top-left. -->
+  <button class="mk-back mk-close" id="mkBack" aria-label="Close profile">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
   </button>
 
   <!-- Theme/copy-link/share/QR — collapsed behind one toggle button fixed
@@ -1200,9 +1058,8 @@
      mechanic as the talent media kit above (.mediakit-overlay/.mk-back)
      instead of introducing a second overlay system. -->
 <div class="mediakit-overlay" id="blogOverlay">
-  <button class="mk-back" id="blogBack">
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M15 5l-7 7 7 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    Back
+  <button class="mk-back mk-close" id="blogBack" aria-label="Close">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
   </button>
   <div class="wrap">
     <div id="blogPostContent"></div>
@@ -1276,8 +1133,8 @@
      loader, the entrance animations) can even start. See loadJsPdfLib()
      in script.js. -->
 <script src="config.js?v=2"></script>
-<script src="talent-wizard.js?v=3"></script>
-<script src="script.js?v=57"></script>
+<script src="talent-wizard.js?v=4"></script>
+<script src="script.js?v=63"></script>
 <!-- Animated 3D brand mark (hero) — separate module so a WebGL/module
      failure can never take script.js's markup/roster/admin logic down
      with it. Self-hosted three.js build in assets/vendor/, no CDN. -->
@@ -1289,5 +1146,6 @@
      constants here are hardcoded to match script.js's loader interval —
      see the comments in both files if that cadence ever changes. -->
 <script type="module" src="loader-bridge.js?v=8"></script>
+<script src="nav-float.js?v=1" defer></script>
 </body>
 </html>

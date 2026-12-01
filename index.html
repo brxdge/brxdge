@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="sw">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -78,7 +78,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,700;12..96,800;12..96,900&family=Inter:wght@400;500;600;700;800;900&family=Space+Mono:wght@400;700&family=Cormorant+Garamond:ital,wght@0,400;1,600&family=Montserrat:wght@900&family=Arimo:wght@400;700;800&family=Noto+Sans+Georgian:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=76">
+<link rel="stylesheet" href="style.css?v=80">
+<!-- Sideways (horizontal) homepage layout — loaded after style.css so it
+     can re-arrange the existing sections without touching them. Only
+     index.html loads it; talent.html keeps the normal vertical layout. -->
+<link rel="stylesheet" href="sideways.css?v=33">
+<link rel="stylesheet" href="nav-float.css?v=3">
 <script>
   // Applied before first paint so the loader/site never flashes the wrong theme.
   (function () {
@@ -200,7 +205,6 @@
          animation — no separate JS needed. -->
     <div class="loader-mark-drop-zone">
       <div class="loader-mark" id="loaderMark" aria-hidden="true">
-        <span class="loader-flank loader-flank--left" aria-hidden="true">EST.</span>
         <canvas id="loaderCanvas" aria-hidden="true"></canvas>
         <div class="loader-mark-fallback" aria-hidden="true">
           <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
@@ -216,7 +220,6 @@
             </defs>
           </svg>
         </div>
-        <span class="loader-flank loader-flank--right" aria-hidden="true">2026</span>
       </div>
       <div class="loader-mark-shadow" id="loaderMarkShadow" aria-hidden="true"></div>
     </div>
@@ -224,7 +227,6 @@
     <!-- POSSIBILITIES — also ported from the retired hero-orbit section
          (its .eyebrow span there). Joins the wordmark's end-of-load
          flourish (script.js adds .show to both at the same 85% mark). -->
-    <span class="loader-tagline" id="loaderTagline" aria-hidden="true">POSSIBILITIES</span>
 
     <!-- Percentage now trails everything, restyled small/quiet to match
          the new spaced-serif treatment instead of standing out as a bold
@@ -238,16 +240,10 @@
 
 <!-- NAVBAR -->
 <nav class="navbar" id="navbar">
-  <!-- Left column -->
+  <!-- Left column: menu button (the links live in the drop-down panel, floating-nav
+       look from the Nov 2026 reference) -->
   <div class="nav-col nav-col-left">
-    <div class="nav-links left-links">
-      <a href="/home"><span>Home</span></a>
-      <a href="/about"><span>About</span></a>
-      <a href="#" id="navStoryBtn"><span>Our Story</span></a>
-      <a href="/talent"><span>Talent</span></a>
-    </div>
-    <!-- Mobile-only: single "Contact" link shown top-left instead of the full nav-links list -->
-    <a href="/contact" class="mobile-top-link">Contact</a>
+    <button type="button" class="nav-burger" id="navBurger" aria-expanded="false" aria-controls="navMenu" aria-label="Open menu"><span></span><span></span><span></span></button>
   </div>
 
   <!-- Center Logo -->
@@ -271,10 +267,6 @@
 
   <!-- Right column -->
   <div class="nav-col nav-col-right right-group">
-    <div class="nav-links right-links">
-      <a href="/services"><span>Services</span></a>
-      <a href="/contact"><span>Contact</span></a>
-    </div>
 
     <!-- NAV TALENTS — shows the current campaign cast (talent added via the
          "+ Add to Campaign" button on each talent card). Hidden until the
@@ -305,13 +297,27 @@
       <svg class="ts-icon ts-icon-moon" width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
       <span class="theme-switch-knob" aria-hidden="true"></span>
     </button>
+  
+    <a class="nav-cta" href="/contact" aria-label="Work with BRXDGE"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+</div>
+
+  <!-- Drop-down menu panel -->
+  <div class="nav-menu" id="navMenu" aria-hidden="true">
+    <ul class="nav-menu-list">
+      <li><a href="/home"><span>Home</span></a></li>
+      <li><a href="/about"><span>Our Story</span></a></li>
+      <li><a href="/talent"><span>Talent</span></a></li>
+      <li><a href="/services"><span>Services</span></a></li>
+      <li><a href="/contact"><span>Contact</span></a></li>
+    </ul>
+    <p class="nav-menu-k">Brands &middot; Pages &middot; Talent</p>
   </div>
 </nav>
 
 <!-- MOBILE BOTTOM TAB BAR (replaces the old hamburger + slide-down menu below 860px) -->
 <nav class="mobile-tabbar" id="mobileTabbar">
   <a href="/home">Home</a>
-  <a href="/about">About</a>
+  <a href="/about">Our Story</a>
   <a href="/talent">Talent</a>
   <a href="/services">Services</a>
   <button class="theme-switch" id="themeToggleMobile" aria-label="Toggle dark mode" role="switch" aria-checked="false" type="button">
@@ -321,7 +327,15 @@
   </button>
 </nav>
 
-<main>
+<!-- SIDEWAYS JOURNEY — the whole homepage is one horizontal track:
+     Hero → What We Do → Brands/Pages/Talent → About → Talent Network →
+     Case Studies → Brands in Our Network → Contact → footer. Each
+     .sw-chapter is one stop; .sw-connector photo strips sit between some
+     of them (same idea as Our Story). sideways.js drives it: wheel,
+     trackpad, arrow keys and the bottom rail on desktop; native swipe
+     with one-section snapping on phones (≤820px). -->
+<main class="sw-journey" id="swJourney" aria-label="BRXDGE homepage, sections side by side">
+<div class="sw-track" id="swTrack">
 <!-- BRIDGING CREATORS HEADLINE — now shown FIRST (moved back to being the
      page's true entrance, per the client's requested section swap). Uses
      the standard page-load .hero-anim/.play trigger — script.js arms the
@@ -330,7 +344,23 @@
      when it was first. id="home" lives here now: nav "Home"/the logo/
      footer links all just target whichever section is physically first,
      so they keep working with zero changes. -->
-<section class="hero" id="home">
+<section class="hero sw-chapter bh" id="home" data-sw-title="Home">
+  <!-- Landing hero, Nov 2026 reference look (full-bleed dark stage, drifting
+       smoke, rim-lit subject in the middle, small captions either side).
+       The subject is the BRXDGE chrome bridge (brand-orbit.js) instead of a
+       person. Back smoke -> outline word -> bridge -> front smoke -> copy. -->
+  <canvas class="bh-smoke" data-smoke="back" aria-hidden="true"></canvas>
+  <div class="bh-bridge-wrap">
+    <button type="button" class="bh-bridge" id="heroOrbitMark" aria-label="Cross the bridge: continue to what we do">
+      <canvas id="heroOrbitCanvas" aria-hidden="true"></canvas>
+      <span class="bh-bridge-fallback" aria-hidden="true">
+        <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><path d="M8 64 Q50 28 92 64" fill="none" stroke="#e8eaf0" stroke-width="5" stroke-linecap="round"/><circle cx="8" cy="67" r="4.5" fill="#e8eaf0"/><circle cx="92" cy="67" r="4.5" fill="#e8eaf0"/></svg>
+      </span>
+    </button>
+  </div>
+  <canvas class="bh-smoke bh-smoke--front" data-smoke="front" aria-hidden="true"></canvas>
+  <p class="bh-cap bh-cap--l" aria-hidden="true">Talent management<br>across all social channels</p>
+  <p class="bh-cap bh-cap--r" aria-hidden="true">Brands<br>Pages<br>Talent</p>
   <div class="wrap">
     <!-- "BRXDGE TO POSSIBILITIES" + CTA buttons. Reuses the hero's
          title/mask typography (.hero-title/.hero-title-mask/.hero-title-
@@ -341,14 +371,18 @@
 
 <div class="hero-copy hero-anim">
       <h1 class="hero-title hero-title-3line">
-        <span class="hero-title-mask"><span class="hero-title-line">BRIDGING TALENT</span></span>
-        <span class="hero-title-mask"><em class="hero-title-line">TO BIGGER</em></span>
+        <!-- Headline from the copy review (Drew G, Nov 2026): "BRIDGING TALENT
+             TO BIGGER OPPORTUNITIES" -> "BRXDGING OPPORTUNITIES AND TALENT".
+             Each line is its own mask so the load reveal still plays line
+             by line. -->
+        <span class="hero-title-mask"><span class="hero-title-line">BRXDGING</span></span>
         <span class="hero-title-mask"><em class="hero-title-line">OPPORTUNITIES</em></span>
+        <span class="hero-title-mask"><em class="hero-title-line">AND TALENT</em></span>
       </h1>
 
       <div class="hero-actions hero-anim-item">
-        <button class="btn btn-primary" onclick="window.location.href='/talent'">
-          <span class="btn-label">Explore Talent</span>
+        <button class="btn btn-primary" onclick="window.location.href='/talent#browse'">
+          <span class="btn-label">Browse Our Talent &amp; Pages</span>
           <svg class="btn-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
         <button class="btn btn-ghost" onclick="navigateToRoute('contact')">
@@ -360,7 +394,6 @@
   </div>
   </div>
 </section>
-
 <!-- 3D BRIDGE MARK section retired (client revision) — its "BRXDGE" /
      twin-arch mark / "EST." / "2026" / "POSSIBILITIES" composition now
      lives in the loader instead (#loader's .loader-word/.loader-mark/
@@ -371,182 +404,130 @@
      — the footer's still instance (initBrandOrbitMark('footerOrbitMark',
      ...)) is untouched and keeps rendering. -->
 
-<section id="what-we-do" class="reveal" data-reveal="up">
-<div>
-  <div>
+<!-- 02 — WHAT WE DO: three service areas, plain and static (client
+     revision: replaced the typewriter heading and 3D tilt cards to cut
+     down on competing motion). -->
+<section id="what-we-do" class="reveal sw-chapter sw-chapter--wide sw-services" data-reveal="up" data-sw-title="What we do">
+  <header class="sw-head">
+    <p class="sw-kicker">What we do</p>
+    <!-- Subheading and agency intro from the copy review (Nov 2026) -->
+    <h2 class="sw-headline" data-fx="type">Three ways we move</h2>
+    <p class="sw-lede">BRXDGE is a talent management agency representing creators, pages, and brands, across all social channels. From content strategy and brand deals to contract negotiations, we can help!</p>
+  </header>
+  <div class="sw-body">
+    <article class="sw-service">
+      <span class="sw-service-frame"><img class="sw-service-photo" src="assets/card-talent.jpg" alt="" loading="lazy" decoding="async"></span>
+      <h3 class="sw-service-title">Talent &amp; Page Management</h3>
+      <p class="sw-service-text">Day-to-day management for creators and pages: content strategy, audience growth, contracts and negotiation.</p>
+    </article>
+    <article class="sw-service">
+      <span class="sw-service-frame"><img class="sw-service-photo" src="assets/card-brand.jpg" alt="" loading="lazy" decoding="async"></span>
+      <h3 class="sw-service-title">Brand Partnerships</h3>
+      <p class="sw-service-text">We match brands with the right creators and pages, then handle the deal from first pitch to signed contract.</p>
+    </article>
+    <article class="sw-service">
+      <span class="sw-service-frame"><img class="sw-service-photo" src="assets/card-content.jpg" alt="" loading="lazy" decoding="async"></span>
+      <h3 class="sw-service-title">Campaign Strategy &amp; Delivery</h3>
+      <p class="sw-service-text">Briefs, timelines, deliverables and reporting, handled end to end for every campaign.</p>
+    </article>
+  </div>
+</section>
 
+<!-- 03 — BRANDS → PAGES → TALENT. The three cards in the pinned heading
+     jump to that audience's own four-step section (sideways.js highlights
+     the card for the section you're looking at). Each CTA opens the
+     contact form already set to the right inquiry type.
+     Revamp (Nov 2026): each audience has its own photo, and its four steps
+     sit under a bridge (drawn by sideways.js) that lights up span by span
+     as the section slides in, so every audience reads as a crossing. -->
+<div class="sw-chapter sw-chapter--wide sw-aud" id="sw-who" data-sw-title="Brands, pages &amp; talent">
+  <header class="sw-head sw-aud-head">
+    <p class="sw-kicker">Who we work with</p>
+    <h2 class="sw-headline" data-fx="type">Brands, pages &amp; talent</h2>
+    <nav class="sw-aud-cards" aria-label="Who are you?">
+      <a class="sw-aud-card" href="#for-brands" data-sw-sub="for-brands"><img class="sw-aud-card-img" src="talent-backend/assets/8.jpg" alt="" loading="lazy" decoding="async" style="object-position:55% 78%"><span class="sw-aud-card-label">Brands</span><span class="sw-aud-card-text">Find the right voices for your next campaign</span><span class="sw-aud-card-go" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></a>
+      <a class="sw-aud-card" href="#for-pages" data-sw-sub="for-pages"><img class="sw-aud-card-img" src="assets/contact-creator.jpg" alt="" loading="lazy" decoding="async" style="object-position:50% 30%"><span class="sw-aud-card-label">Pages</span><span class="sw-aud-card-text">Turn your reach into a real, growing business</span><span class="sw-aud-card-go" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></a>
+      <a class="sw-aud-card" href="#for-talent" data-sw-sub="for-talent"><img class="sw-aud-card-img" src="talent-backend/assets/7.jpg" alt="" loading="lazy" decoding="async" style="object-position:50% 28%"><span class="sw-aud-card-label">Talent</span><span class="sw-aud-card-text">Build a career around your audience</span><span class="sw-aud-card-go" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></a>
+    </nav>
+  </header>
+  <div class="sw-body">
+      <section class="sw-aud-sec" id="for-brands" data-sw-stop aria-labelledby="t-for-brands">
+        <div class="sw-aud-top">
+        <div class="sw-aud-intro">
+          <p class="sw-aud-kicker">For brands</p>
+          <h3 class="sw-aud-title" id="t-for-brands" data-fx="type">From brief to results</h3>
+          <p class="sw-aud-lead">Companies looking for the right voices to campaign with.</p>
+          <button type="button" class="btn btn-primary sw-aud-cta" onclick="scrollToContactAs('Brand Partnerships')"><span class="btn-label">Start a campaign</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        </div>
+        <div class="sw-aud-media" aria-hidden="true">
+          <div class="sw-reel">
+          <figure class="sw-reel-a"><img class="sw-aud-bg" src="assets/video/reel-1.jpg" alt="" aria-hidden="true"><video class="sw-vid" muted loop playsinline preload="none" poster="assets/video/reel-1.jpg" data-src="assets/video/reel-1.mp4" aria-hidden="true" tabindex="-1"></video></figure>
+          <div class="sw-reel-pair"><figure><img src="assets/card-brand.jpg" alt="" loading="lazy" decoding="async" style="object-position:50% 40%"></figure><figure><img src="assets/card-content.jpg" alt="" loading="lazy" decoding="async" style="object-position:50% 40%"></figure></div>
+          <figure class="sw-reel-c"><img src="talent-backend/assets/4.jpg" alt="" loading="lazy" decoding="async" style="object-position:50% 40%"></figure>
+          <div class="sw-reel-pair"><figure><img src="assets/fitness.jpg" alt="" loading="lazy" decoding="async" style="object-position:50% 40%"></figure><figure><img src="assets/lifestyle.jpg" alt="" loading="lazy" decoding="async" style="object-position:50% 40%"></figure></div>
+        </div>
+        </div>
+        </div>
+        <ol class="sw-steps">
+          <li><span class="sw-step-n">01</span><strong>Find the right talent</strong><span>Browse creators and pages by niche, platform, audience and reach.</span></li>
+          <li><span class="sw-step-n">02</span><strong>Build your cast</strong><span>Select multiple creators and pages and create a campaign roster.</span></li>
+          <li><span class="sw-step-n">03</span><strong>Build your campaign</strong><span>Send your brief directly to the BRXDGE team.</span></li>
+          <li><span class="sw-step-n">04</span><strong>Measure the results</strong><span>Launch and receive campaign reporting and performance insights.</span></li>
+        </ol>
+      </section>
+      <section class="sw-aud-sec" id="for-pages" data-sw-stop aria-labelledby="t-for-pages">
+        <div class="sw-aud-top">
+        <div class="sw-aud-intro">
+          <p class="sw-aud-kicker">For pages</p>
+          <h3 class="sw-aud-title" id="t-for-pages" data-fx="type">Turn reach into a business</h3>
+          <p class="sw-aud-lead">Niche and community accounts – turning reach into a real, growing business.</p>
+          <button type="button" class="btn btn-primary sw-aud-cta" onclick="scrollToContactAs('Media Page Representation')"><span class="btn-label">Apply as a page</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        </div>
+        <div class="sw-aud-media" aria-hidden="true">
+          <div class="sw-reel">
+          <figure class="sw-reel-a"><img class="sw-aud-bg" src="assets/video/reel-2.jpg" alt="" aria-hidden="true"><video class="sw-vid" muted loop playsinline preload="none" poster="assets/video/reel-2.jpg" data-src="assets/video/reel-2.mp4" aria-hidden="true" tabindex="-1"></video></figure>
+          <div class="sw-reel-pair"><figure><img src="assets/food.jpg" alt="" loading="lazy" decoding="async" style="object-position:50% 40%"></figure><figure><img src="assets/comedy.jpg" alt="" loading="lazy" decoding="async" style="object-position:50% 40%"></figure></div>
+          <figure class="sw-reel-c"><img src="assets/contact-creator.jpg" alt="" loading="lazy" decoding="async" style="object-position:50% 40%"></figure>
+          <div class="sw-reel-pair"><figure><img src="assets/music.jpg" alt="" loading="lazy" decoding="async" style="object-position:50% 40%"></figure><figure><img src="assets/lifestyle.jpg" alt="" loading="lazy" decoding="async" style="object-position:50% 40%"></figure></div>
+        </div>
+        </div>
+        </div>
+        <ol class="sw-steps">
+          <li><span class="sw-step-n">01</span><strong>Apply</strong><span>Tell us about your page, your niche and your audience.</span></li>
+          <li><span class="sw-step-n">02</span><strong>Get a plan</strong><span>A content and growth strategy built around your audience.</span></li>
+          <li><span class="sw-step-n">03</span><strong>Land brand deals</strong><span>We pitch your page to the right brands and negotiate the terms.</span></li>
+          <li><span class="sw-step-n">04</span><strong>Grow with us</strong><span>Contracts and campaigns handled, so you can keep posting.</span></li>
+        </ol>
+      </section>
+      <section class="sw-aud-sec" id="for-talent" data-sw-stop aria-labelledby="t-for-talent">
+        <div class="sw-aud-top">
+        <div class="sw-aud-intro">
+          <p class="sw-aud-kicker">For talent</p>
+          <h3 class="sw-aud-title" id="t-for-talent" data-fx="type">Build a career, not just a following</h3>
+          <p class="sw-aud-lead">Individual creators building a personal audience and a career around it.</p>
+          <button type="button" class="btn btn-primary sw-aud-cta" onclick="scrollToContactAs('Talent Representation')"><span class="btn-label">Apply for representation</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        </div>
+        <div class="sw-aud-media" aria-hidden="true">
+          <div class="sw-reel">
+          <figure class="sw-reel-a"><img class="sw-aud-bg" src="assets/video/reel-3.jpg" alt="" aria-hidden="true"><video class="sw-vid" muted loop playsinline preload="none" poster="assets/video/reel-3.jpg" data-src="assets/video/reel-3.mp4" aria-hidden="true" tabindex="-1"></video></figure>
+          <div class="sw-reel-pair"><figure><img src="assets/gamer.jpg" alt="" loading="lazy" decoding="async" style="object-position:50% 40%"></figure><figure><img src="assets/card-talent.jpg" alt="" loading="lazy" decoding="async" style="object-position:50% 40%"></figure></div>
+          <figure class="sw-reel-c"><img src="talent-backend/assets/7.jpg" alt="" loading="lazy" decoding="async" style="object-position:50% 40%"></figure>
+          <div class="sw-reel-pair"><figure><img src="talent-backend/assets/3.jpg" alt="" loading="lazy" decoding="async" style="object-position:50% 40%"></figure><figure><img src="talent-backend/assets/5.jpg" alt="" loading="lazy" decoding="async" style="object-position:50% 40%"></figure></div>
+        </div>
+        </div>
+        </div>
+        <ol class="sw-steps">
+          <li><span class="sw-step-n">01</span><strong>Apply</strong><span>Share your channels and the content you make.</span></li>
+          <li><span class="sw-step-n">02</span><strong>Build your strategy</strong><span>A plan built around your audience, not a template.</span></li>
+          <li><span class="sw-step-n">03</span><strong>Land the right deals</strong><span>We negotiate your brand partnerships and manage every contract.</span></li>
+          <li><span class="sw-step-n">04</span><strong>Grow long term</strong><span>Ongoing partnerships and support as your audience grows.</span></li>
+        </ol>
+      </section>
   </div>
 </div>
-  <div class="wrap">
-    <div class="section-head" style="justify-content:center;">
-      <div style="text-align:center; width:100%;">
-        <span class="featured-italic" id="servicesEyebrow">WHAT WE DO?</span>
-        <h2 id="servicesHeading">THREE WAYS WE MOVE FORWARD</h2>
-      </div>
-    </div>
-  </div>
 
-  <center>
-    <div class="tilt-cards-row">
+<div class="sw-connector" aria-hidden="true"><img class="sw-connector-img" src="talent-backend/assets/1.jpg" alt="" loading="lazy" decoding="async"><span class="sw-connector-cap">Who's behind it</span></div>
 
-      <div class="container noselect">
-        <div class="canvas">
-          <div class="tracker tr-1"></div>
-          <div class="tracker tr-2"></div>
-          <div class="tracker tr-3"></div>
-          <div class="tracker tr-4"></div>
-          <div class="tracker tr-5"></div>
-          <div class="tracker tr-6"></div>
-          <div class="tracker tr-7"></div>
-          <div class="tracker tr-8"></div>
-          <div class="tracker tr-9"></div>
-          <div class="tilt-card">
-            <div class="card-content">
-              <div class="card-photo" style="background-image:url('assets/card-talent.jpg')"></div>
-              <div class="card-glare"></div>
-              <div class="cyber-lines">
-                <span></span><span></span><span></span><span></span>
-              </div>
-              <p class="tilt-prompt">BRXDGE</p>
-              <div class="title">TALENT<br />MANAGEMENT</div>
-              <div class="glowing-elements">
-                <div class="glow-1"></div>
-                <div class="glow-2"></div>
-                <div class="glow-3"></div>
-              </div>
-              <div class="subtitle">
-                <span>WE MANAGE</span>
-                <span class="highlight">THE VOICES</span>
-              </div>
-              <div class="card-particles">
-                <span></span><span></span><span></span> <span></span><span></span
-                ><span></span>
-              </div>
-              <div class="scan-line"></div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="container noselect">
-        <div class="canvas">
-          <div class="tracker tr-1"></div>
-          <div class="tracker tr-2"></div>
-          <div class="tracker tr-3"></div>
-          <div class="tracker tr-4"></div>
-          <div class="tracker tr-5"></div>
-          <div class="tracker tr-6"></div>
-          <div class="tracker tr-7"></div>
-          <div class="tracker tr-8"></div>
-          <div class="tracker tr-9"></div>
-          <div class="tilt-card">
-            <div class="card-content">
-              <div class="card-photo" style="background-image:url('assets/card-brand.jpg')"></div>
-              <div class="card-glare"></div>
-              <div class="cyber-lines">
-                <span></span><span></span><span></span><span></span>
-              </div>
-              <p class="tilt-prompt">TO</p>
-              <div class="title">BRAND<br />PARTNERSHIPS</div>
-              <div class="glowing-elements">
-                <div class="glow-1"></div>
-                <div class="glow-2"></div>
-                <div class="glow-3"></div>
-              </div>
-              <div class="subtitle">
-                <span>WE BUILD</span>
-                <span class="highlight">THE DEALS</span>
-              </div>
-              <div class="card-particles">
-                <span></span><span></span><span></span> <span></span><span></span
-                ><span></span>
-              </div>
-              <div class="scan-line"></div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="container noselect">
-        <div class="canvas">
-          <div class="tracker tr-1"></div>
-          <div class="tracker tr-2"></div>
-          <div class="tracker tr-3"></div>
-          <div class="tracker tr-4"></div>
-          <div class="tracker tr-5"></div>
-          <div class="tracker tr-6"></div>
-          <div class="tracker tr-7"></div>
-          <div class="tracker tr-8"></div>
-          <div class="tracker tr-9"></div>
-          <div class="tilt-card">
-            <div class="card-content">
-              <div class="card-photo" style="background-image:url('assets/card-content.jpg')"></div>
-              <div class="card-glare"></div>
-              <div class="cyber-lines">
-                <span></span><span></span><span></span><span></span>
-              </div>
-              <p class="tilt-prompt">POSSIBILITIES</p>
-              <div class="title">CONTENT<br />STRATEGY</div>
-              <div class="glowing-elements">
-                <div class="glow-1"></div>
-                <div class="glow-2"></div>
-                <div class="glow-3"></div>
-              </div>
-              <div class="subtitle">
-                <span>WE DRIVE</span>
-                <span class="highlight">THE REACH</span>
-              </div>
-              <div class="card-particles">
-                <span></span><span></span><span></span> <span></span><span></span
-                ><span></span>
-              </div>
-              <div class="scan-line"></div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-    </div>
-  </center>
-
-  <div class="wrap">
-    <p class="services-caption">BRXDGE IS A TALENT MANAGEMENT AGENCY REPRESENTING CREATORS AND PAGES, AND PARTNERING WITH BRANDS, ACROSS ALL SOCIAL CHANNELS. FROM CONTENT STRATEGY AND BRAND DEALS TO CONTRACT NEGOTIATION</p>
-  </div>
-</section>
-
-<!-- WHO WE'RE BUILT FOR — new pillar section per client revision: the site
-     was reading as "creators + brands" only, with pages only ever mentioned
-     in passing About-section prose. This gives Talent / Pages / Brands equal
-     top-level billing as the three groups BRXDGE works with, right under the
-     services section. Reuses the site-wide .featured-italic/.profiles-bold
-     eyebrow+heading pair (same pattern as #categories and #what-we-do above)
-     so it reads as one more section in the established rhythm, not a bolted
-     on add. Cards are text-only (label + one-line description) — no photo
-     assets needed, so nothing here depends on new photography being shot. -->
-<section id="who-we-serve" class="reveal" data-reveal="up">
-  <div class="wrap">
-    <div class="section-head" style="justify-content:center;">
-      <div style="text-align:center; width:100%;">
-        <span class="featured-italic">WHO WE'RE BUILT FOR</span>
-        <h2>TALENT · PAGES · BRANDS</h2>
-      </div>
-    </div>
-    <div class="who-we-serve-grid">
-      <div class="who-we-serve-card">
-        <span class="who-we-serve-label">Talent</span>
-        <p class="font-match-caption">Individual creators building a personal audience and a career around it</p>
-      </div>
-      <div class="who-we-serve-card">
-        <span class="who-we-serve-label">Pages</span>
-        <p class="font-match-caption">Niche and community accounts turning reach into a real, growing business</p>
-      </div>
-      <div class="who-we-serve-card">
-        <span class="who-we-serve-label">Brands</span>
-        <p>Companies looking for the right voices to partner with and grow alongside</p>
-      </div>
-    </div>
-  </div>
-</section>
 
 
 <!-- SHOWCASE SLIDER — assembled photo grid with a continuous, looping
@@ -586,142 +567,71 @@
 
 
 <!-- ABOUT -->
-<section id="about" class="reveal" data-reveal="right">
-  <div class="wrap about-grid">
-    <div class="about-photo">
-      <div class="about-logo-card">
-        <svg class="about-logo-mark" viewBox="0 0 800 400" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="BRXDGE, Brxdge to Possibilities">
-          <defs>
-            <linearGradient id="aboutChrome" x1="0%" y1="0%" x2="0%" y2="100%">
-              <stop offset="0%"   stop-color="#888888"/>
-              <stop offset="20%"  stop-color="#C0C0C0"/>
-              <stop offset="55%"  stop-color="#707070"/>
-              <stop offset="80%"  stop-color="#A8A8A8"/>
-              <stop offset="100%" stop-color="#484848"/>
-            </linearGradient>
-            <linearGradient id="aboutCable" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%"   stop-color="#555555"/>
-              <stop offset="18%"  stop-color="#909090"/>
-              <stop offset="42%"  stop-color="#C8C8C8"/>
-              <stop offset="58%"  stop-color="#D8D8D8"/>
-              <stop offset="82%"  stop-color="#909090"/>
-              <stop offset="100%" stop-color="#555555"/>
-            </linearGradient>
-          </defs>
-          <rect width="800" height="400" fill="transparent"/>
-          <text x="400" y="210" text-anchor="middle" font-family="'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="110" font-weight="800" letter-spacing="18" fill="url(#aboutChrome)">BRXDGE</text>
-          <path d="M 80 300 Q 400 220 720 300" fill="none" stroke="url(#aboutCable)" stroke-width="3.8"/>
-          <line x1="130" y1="293" x2="130" y2="300" stroke="#808080" stroke-width="1.6"/>
-          <line x1="190" y1="278" x2="190" y2="300" stroke="#808080" stroke-width="1.6"/>
-          <line x1="255" y1="260" x2="255" y2="300" stroke="#808080" stroke-width="1.6"/>
-          <line x1="318" y1="245" x2="318" y2="300" stroke="#808080" stroke-width="1.6"/>
-          <line x1="400" y1="220" x2="400" y2="300" stroke="#909090" stroke-width="1.6"/>
-          <line x1="482" y1="245" x2="482" y2="300" stroke="#808080" stroke-width="1.6"/>
-          <line x1="545" y1="260" x2="545" y2="300" stroke="#808080" stroke-width="1.6"/>
-          <line x1="610" y1="278" x2="610" y2="300" stroke="#808080" stroke-width="1.6"/>
-          <line x1="670" y1="293" x2="670" y2="300" stroke="#808080" stroke-width="1.6"/>
-          <text x="400" y="348" text-anchor="middle" font-family="'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="300" letter-spacing="7" fill="#888888">BRXDGE TO POSSIBILITIES</text>
-        </svg>
+<!-- 04 — ABOUT US: the agency story, the manifesto and the team in one
+     sideways stop. This replaces both the old About section and the
+     separate "Our Story" overlay (client revision: merged, shortened,
+     repeated copy removed). #managersGrid is filled by initManagers() in
+     script.js; sideways.js hides the team block if there's nobody to show. -->
+<section id="about" class="reveal sw-chapter sw-chapter--wide sw-about" data-reveal="right" data-sw-title="Our story">
+  <span class="sw-ghost" aria-hidden="true">Story</span>
+  <header class="sw-head">
+    <p class="sw-kicker">Our story</p>
+    <h2 class="sw-headline" data-fx="type">We built the brxdge we wished existed</h2>
+    <!-- Our Story copy from the copy review (Drew G, approved Nov 2026,
+         figures included): his paragraph 1 here; paragraphs 2-4 in the
+         "Where we are now" block; the manifesto intro is his edit of the
+         old manifesto paragraph. The 150 creators / 310M+ reach / $20M
+         stats bar stays off. -->
+    <p class="sw-lede">With 10+ years of social branding experience, our founding team has closed over $20 million in brand deals and partnered with some of Canada's hottest brands. Working directly with elite creators and channels across the country, BRXDGE was the natural next step in that experience. An agency built to give brands, creators and pages a strategy and access to each other.</p>
+  </header>
+  <div class="sw-body">
+    <section class="sw-about-block sw-story" id="story-now" data-sw-stop aria-labelledby="t-story">
+      <p class="sw-aud-kicker">Where we are now</p>
+      <h3 class="sw-aud-title" id="t-story" data-fx="type">Hands-on management, without the corporate feel</h3>
+      <div class="sw-story-text">
+        <p>Today we manage a growing roster of brands, talent and pages across all social channels, handling content strategy to contract negotiations. From there, we build long term brand partnerships and shape lasting careers and campaigns so our talent can focus on making things people actually want to watch and our brands reach their intended markets. We exist to brxdge the gap between raw talent and the opportunities it deserves, and we're just getting started.</p>
+        <p>If that wasn't enough, our roadmap has us expanding beyond creators and pages into other industries, including sports and athletes.</p>
+        <p>We're hands on, relationship first, and allergic to generic, copy paste management. Every creator, page and brand on our roster gets a strategy built around their audience. We don't do templates. Templates are boring!</p>
       </div>
-    </div>
-    <div class="about-copy">
-      <span class="featured-italic" id="aboutEyebrow">WHO WE ARE</span>
-      <h2 class="about-headline">Built by creators, run for creators</h2>
-      <p>With 10+ years of combined industry experience, our founding team has closed over $20 million in brand deals and partnered with some of Canada's hottest brands, working directly with elite creators and channels across the country. BRXDGE is the natural next step in that experience, built to give creators and pages that same level of strategy and access.</p>
-      <p>Today we manage a growing roster of creators and pages across all social channels, handling everything from content strategy to contract negotiation. From there, we build long term brand partnerships and help shape lasting careers, so our talent can focus on making things people actually want to watch. We exist to bridge the gap between raw talent and the opportunities it deserves, and we're just getting started. We plan to expand beyond creators and pages into other industries, including athletes.</p>
-      <p>We're <strong>hands on, relationship first</strong>, and allergic to generic, copy paste management. Every creator and page on our roster gets a strategy built around their audience, not a template.</p>
-
-      <div class="about-stats-bar">
-        <div class="stat">
-          <div class="stat-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="9" cy="8" r="3.2" stroke="currentColor" stroke-width="1.4"/><path d="M3.5 19c.7-3.6 3-5.6 5.5-5.6s4.8 2 5.5 5.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M15 5.6c1.6.4 2.7 1.7 2.7 3.2 0 1.4-1 2.7-2.3 3.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M15.3 13.6c2.1.6 3.6 2.4 4.2 5.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
-          </div>
-          <span class="num" data-count-to="150">0</span>
-          <span class="lbl">Creators repped</span>
-        </div>
-        <div class="stat">
-          <div class="stat-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="12" r="2.2" fill="currentColor"/><path d="M7.8 8.2a6 6 0 0 0 0 7.6M16.2 8.2a6 6 0 0 1 0 7.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M4.6 4.8a11 11 0 0 0 0 14.4M19.4 4.8a11 11 0 0 1 0 14.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
-          </div>
-          <span class="num" data-count-to="310000000" data-suffix="+">0</span>
-          <span class="lbl">Combined reach</span>
-        </div>
-        <div class="stat">
-          <div class="stat-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M4.5 12.5 9.5 17.5 19.5 6.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </div>
-          <span class="num" data-count-to="20000000" data-prefix="$">0</span>
-          <span class="lbl">Brand deals closed</span>
-        </div>
-      </div>
-
-      <button type="button" class="btn btn-ghost view-all-btn" id="viewBackgroundBtn" style="margin-top:28px;">
-        <span>See Our Background</span>
-        <svg class="view-all-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      </button>
-    </div>
+    </section>
+    <section class="sw-about-block sw-values" id="our-story" data-sw-stop aria-labelledby="t-values">
+      <p class="sw-aud-kicker">Our manifesto</p>
+      <h3 class="sw-aud-title" id="t-values" data-fx="type">What we stand for</h3>
+      <p class="sw-block-lede">Every brand or creator we work with has a story about a deal that fell through, a contract nobody explained, a DM that went unanswered, or undelivered promises. BRXDGE exists to be the opposite of that, end to end.</p>
+      <ol class="sw-pillars">
+        <li><span class="sw-step-n">01</span><strong>Transparency first</strong><span>Real numbers, real terms, nothing buried in fine print.</span></li>
+        <li><span class="sw-step-n">02</span><strong>Creator-led strategy</strong><span>Built around your audience, never a template.</span></li>
+        <li><span class="sw-step-n">03</span><strong>Real relationships</strong><span>Hands-on management, not a ticket queue.</span></li>
+        <li><span class="sw-step-n">04</span><strong>Long-term growth</strong><span>Careers we build for years, not one campaign.</span></li>
+      </ol>
+    </section>
+    <!-- Team: switched off for now (client revision, Nov 2026). To show it
+         again, delete data-sw-off below; the managers come from admin →
+         Managers. -->
+    <section class="sw-about-block sw-team" id="team" data-sw-stop data-sw-off hidden aria-labelledby="t-team">
+      <p class="sw-aud-kicker">The team</p>
+      <h3 class="sw-aud-title" id="t-team">The managers behind every deal</h3>
+      <div class="managers-grid" id="managersGrid"></div>
+    </section>
   </div>
 </section>
 
 
-<!-- FOR BRANDS — the business proposition, spelled out as a 4-step process
-     instead of leaving a brand visitor to infer it from the roster/contact
-     sections alone. Sits right before Categories/Roster so a brand reads
-     "how this works" immediately before actually browsing talent. The CTA
-     scrolls to the existing #contact form and pre-selects its "Brand"
-     inquiry pill (scrollToContactAs() in script.js) rather than duplicating
-     a second contact flow. -->
-<section id="forBrands" class="reveal" data-reveal="up">
-  <div class="wrap">
-    <div class="category-head">
-      <span class="featured-italic featured-grotesque">BUILT</span>
-      <span class="profiles-bold">FOR BRANDS</span>
-      <p class="category-sub">From "who should we work with" to a campaign report in your inbox: four steps</p>
-    </div>
-    <div class="brand-steps">
-      <div class="brand-step stagger-item">
-        <span class="brand-step-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2"/><path d="M21 21l-4.35-4.35" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>
-        <span class="brand-step-num">01</span>
-        <h3>Find the Right Talent</h3>
-        <p class="font-match-caption">Browse creators based on niche, platform, audience and reach</p>
-      </div>
-      <div class="brand-step stagger-item">
-        <span class="brand-step-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="10" cy="7" r="4" stroke="currentColor" stroke-width="2"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-        <span class="brand-step-num">02</span>
-        <h3>Build Your Cast</h3>
-        <p>Select multiple creators and create a campaign roster</p>
-      </div>
-      <div class="brand-step stagger-item">
-        <span class="brand-step-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M22 2L11 13" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M22 2l-7 20-4-9-9-4 20-7z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-        <span class="brand-step-num">03</span>
-        <h3>Launch Your Campaign</h3>
-        <p>Send your brief directly to the BRXDGE team</p>
-      </div>
-      <div class="brand-step stagger-item">
-        <span class="brand-step-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 3v18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 15l4-4 3 3 5-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-        <span class="brand-step-num">04</span>
-        <h3>Measure the Results</h3>
-        <p>Receive campaign reporting and performance insights</p>
-      </div>
-    </div>
-    <div class="for-brands-cta">
-      <button type="button" class="btn btn-primary" onclick="scrollToContactAs('Brand')">
-        <span class="btn-label">Build Your Campaign</span>
-        <svg class="view-all-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      </button>
-    </div>
-  </div>
-</section>
+
 
 <!-- CATEGORIES (showcase only — not a filter) -->
-<section id="categories" class="reveal" data-reveal="up">
+<section id="categories" class="reveal sw-chapter sw-chapter--wide" data-reveal="up" data-sw-title="Our talent">
   <div class="wrap">
     <div class="category-head">
-      <span class="featured-italic">WHAT WE</span>
-      <span class="profiles-bold">REPRESENT</span>
+      <p class="sw-kicker">Who we represent</p>
+      <h2 class="sw-talent-title"><span class="featured-italic">OUR</span> <span class="profiles-bold">TALENT</span></h2>
       <p class="category-sub font-match-caption">The lanes our roster creates in. Every talent we sign is building an audience in one of these worlds</p>
+      <a class="btn btn-primary sw-view-talent" href="/talent#browse"><span class="btn-label">Browse Our Talent &amp; Pages</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
     </div>
-    <!-- Hover/focus-reveal row list — same interaction "theme" as the
+    <!-- (Sideways homepage: these are plain photo tiles — sideways.css switches
+         off the hover preview/arrow so nothing looks clickable that isn't; the
+         one action is "Browse Our Talent & Pages" above.)
+         Original note: hover/focus-reveal row list — same interaction "theme" as the
          original build (tint wash + cursor-tracked floating photo preview,
          see .category-row-preview + initCategoryPreviews() in script.js),
          upgraded per revision notes: no index number, no icon glyph, no
@@ -736,49 +646,43 @@
          Swap any assets/*.jpg path below once final photography is ready —
          no other markup changes needed. -->
     <div class="category-list">
-      <div class="category-row stagger-item" data-tone="1" tabindex="0">
+      <div class="category-row stagger-item" data-tone="1">
         <h3 class="category-row-title">Comedy</h3>
-        <svg class="category-row-arrow" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <div class="category-row-preview" aria-hidden="true">
           <div class="category-row-preview-inner" style="background-image:url('assets/comedy.jpg'), linear-gradient(135deg, var(--tone) 0%, var(--ink) 130%);"></div>
         </div>
       </div>
 
-      <div class="category-row stagger-item" data-tone="2" tabindex="0">
-        <h3 class="category-row-title">Gaming</h3>
-        <svg class="category-row-arrow" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <div class="category-row stagger-item" data-tone="2">
+        <h3 class="category-row-title">Streaming</h3>
         <div class="category-row-preview" aria-hidden="true">
           <div class="category-row-preview-inner" style="background-image:url('assets/gamer.jpg'), linear-gradient(135deg, var(--tone) 0%, var(--ink) 130%);"></div>
         </div>
       </div>
 
-      <div class="category-row stagger-item" data-tone="3" tabindex="0">
+      <div class="category-row stagger-item" data-tone="3">
         <h3 class="category-row-title">Music</h3>
-        <svg class="category-row-arrow" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <div class="category-row-preview" aria-hidden="true">
           <div class="category-row-preview-inner" style="background-image:url('assets/music.jpg'), linear-gradient(135deg, var(--tone) 0%, var(--ink) 130%);"></div>
         </div>
       </div>
 
-      <div class="category-row stagger-item" data-tone="4" tabindex="0">
+      <div class="category-row stagger-item" data-tone="4">
         <h3 class="category-row-title">Fitness</h3>
-        <svg class="category-row-arrow" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <div class="category-row-preview" aria-hidden="true">
           <div class="category-row-preview-inner" style="background-image:url('assets/fitness.jpg'), linear-gradient(135deg, var(--tone) 0%, var(--ink) 130%);"></div>
         </div>
       </div>
 
-      <div class="category-row stagger-item" data-tone="5" tabindex="0">
+      <div class="category-row stagger-item" data-tone="5">
         <h3 class="category-row-title">Lifestyle</h3>
-        <svg class="category-row-arrow" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <div class="category-row-preview" aria-hidden="true">
           <div class="category-row-preview-inner" style="background-image:url('assets/lifestyle.jpg'), linear-gradient(135deg, var(--tone) 0%, var(--ink) 130%);"></div>
         </div>
       </div>
 
-      <div class="category-row stagger-item" data-tone="6" tabindex="0">
+      <div class="category-row stagger-item" data-tone="6">
         <h3 class="category-row-title">Food</h3>
-        <svg class="category-row-arrow" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <div class="category-row-preview" aria-hidden="true">
           <div class="category-row-preview-inner" style="background-image:url('assets/food.jpg'), linear-gradient(135deg, var(--tone) 0%, var(--ink) 130%);"></div>
         </div>
@@ -787,9 +691,8 @@
       <!-- Sports: newly added per revision notes. No photo shot yet, so this
            renders on the --tone gradient fallback until assets/sports.jpg
            is uploaded — nothing else needs to change when it is. -->
-      <div class="category-row stagger-item" data-tone="7" tabindex="0">
+      <div class="category-row stagger-item" data-tone="7">
         <h3 class="category-row-title">Sports</h3>
-        <svg class="category-row-arrow" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <div class="category-row-preview" aria-hidden="true">
           <div class="category-row-preview-inner" style="background-image:url('assets/sports.jpg'), linear-gradient(135deg, var(--tone) 0%, var(--ink) 130%);"></div>
         </div>
@@ -798,6 +701,17 @@
   </div>
 </section>
 
+<!-- 06 — CASE STUDIES: campaigns, case studies and blog articles in one
+     sideways stop. #proof/#blog hide themselves when the admin has no
+     posts (no fake data), and sideways.js then hides this whole stop (and
+     its rail dot) until real campaigns or case studies are added. -->
+<div class="sw-chapter sw-chapter--wide sw-cases" id="sw-cases" data-sw-title="Case studies">
+  <header class="sw-head">
+    <p class="sw-kicker">Case studies</p>
+    <h2 class="sw-headline">Campaign results</h2>
+    <p class="sw-lede">Real brand and creator campaigns and creator growth stories from the BRXDGE roster: the objective, the deliverables, and their impact.</p>
+  </header>
+  <div class="sw-body">
 <!-- CAMPAIGN RESULTS & CASE STUDIES — merged "proof" section. Client
      revision: this used to be two separate sections (Campaign Results,
      Case Studies & Insights) stacked back to back — the client felt that
@@ -818,7 +732,7 @@
       <div style="text-align:center; width:100%;">
         <span class="featured-italic featured-grotesque">CAMPAIGN RESULTS</span>
         <span class="profiles-bold">&amp; CASE STUDIES</span>
-        <p class="category-sub">Real brand × creator campaigns and creator growth stories from the BRXDGE roster — the objective, the deliverables, and what they drove</p>
+        <p class="category-sub">Real brand × creator campaigns and creator growth stories from the BRXDGE roster — the objective, the deliverables, and their impact</p>
       </div>
     </div>
 
@@ -850,7 +764,25 @@
     <div class="blog-grid" id="blogGrid"></div>
   </div>
 </section>
+  </div>
+</div>
+<div class="sw-connector" aria-hidden="true"><img class="sw-connector-img" src="talent-backend/assets/3.jpg" alt="" loading="lazy" decoding="async"><span class="sw-connector-cap">Who we work with</span></div>
 
+
+<!-- 07 — BRANDS IN OUR NETWORK: the first 8 brands from the admin list
+     (reorder them there to choose which), as one still grid — sideways.css.
+     Placeholder brands were removed; sideways.js hides this stop if the
+     admin list is empty. Originally: both brand marquees in one sideways stop.
+     On touch screens sideways.css turns them into a still grid so a
+     sideways swipe moves the page instead of dragging the ticker. -->
+<div class="sw-chapter sw-brands" id="sw-brands" data-sw-title="Brands in our network">
+  <span class="sw-ghost" aria-hidden="true">Network</span>
+  <header class="sw-head">
+    <p class="sw-kicker">Brands in our network</p>
+    <h2 class="sw-headline">Some of the brands in our network</h2>
+    <p class="sw-lede">We've connected creators with brands across beauty, lifestyle, gaming, food and more.</p>
+  </header>
+  <div class="sw-body">
 <!-- BRANDS MARQUEE -->
 <section id="brands" class="reveal" data-reveal="fade">
   <div class="wrap brands-head">
@@ -861,14 +793,8 @@
   <div class="brands-marquee" id="brandsMarquee" role="region" aria-label="Brand partner names, drag or hover to browse">
     <div class="brands-marquee-track" id="brandsMarqueeTrack">
       <div class="brands-marquee-group">
-        <span class="brand-word">Aurelia</span><span class="brand-dot" aria-hidden="true">&#9670;</span>
-        <span class="brand-word">Northfield</span><span class="brand-dot" aria-hidden="true">&#9670;</span>
-        <span class="brand-word">Vessel</span><span class="brand-dot" aria-hidden="true">&#9670;</span>
-        <span class="brand-word">Lumen Beauty</span><span class="brand-dot" aria-hidden="true">&#9670;</span>
-        <span class="brand-word">Strata</span><span class="brand-dot" aria-hidden="true">&#9670;</span>
-        <span class="brand-word">Orbit Media</span><span class="brand-dot" aria-hidden="true">&#9670;</span>
-        <span class="brand-word">Paloma</span><span class="brand-dot" aria-hidden="true">&#9670;</span>
-        <span class="brand-word">Fernweh</span><span class="brand-dot" aria-hidden="true">&#9670;</span>
+        <!-- filled from the admin brands list by loadBrandsIntoMarquees() in script.js;
+             no placeholder brands (client revision) -->
       </div>
     </div>
   </div>
@@ -880,77 +806,17 @@
      direction — left to right instead of right to left — so the two
      rows read as a pair rather than a repeat. -->
 <section id="brandLogos" class="reveal" data-reveal="fade">
-  <div class="logo-marquee" id="logoMarquee" role="region" aria-label="Brand partner logos, drag or hover to browse">
+  <div class="logo-marquee" id="logoMarquee" role="region" aria-label="Some of the brands in our network">
     <div class="logo-marquee-track" id="logoMarqueeTrack">
       <div class="logo-marquee-group">
-        <div class="logo-tile" title="Aurelia">
-          <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <circle cx="32" cy="32" r="29" stroke="currentColor" stroke-width="1.4"/>
-            <g stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
-              <line x1="32" y1="10" x2="32" y2="18"/><line x1="32" y1="46" x2="32" y2="54"/>
-              <line x1="10" y1="32" x2="18" y2="32"/><line x1="46" y1="32" x2="54" y2="32"/>
-              <line x1="16.5" y1="16.5" x2="22" y2="22"/><line x1="42" y1="42" x2="47.5" y2="47.5"/>
-              <line x1="47.5" y1="16.5" x2="42" y2="22"/><line x1="22" y1="42" x2="16.5" y2="47.5"/>
-            </g>
-            <circle cx="32" cy="32" r="7" stroke="currentColor" stroke-width="1.6"/>
-          </svg>
-        </div>
-        <div class="logo-tile" title="Northfield">
-          <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <circle cx="32" cy="32" r="29" stroke="currentColor" stroke-width="1.4"/>
-            <circle cx="32" cy="32" r="20" stroke="currentColor" stroke-width="1" opacity="0.5"/>
-            <path d="M32 13 L38.5 32 L32 51 L25.5 32 Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
-            <line x1="32" y1="13" x2="32" y2="51" stroke="currentColor" stroke-width="1"/>
-          </svg>
-        </div>
-        <div class="logo-tile" title="Vessel">
-          <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <circle cx="32" cy="32" r="29" stroke="currentColor" stroke-width="1.4"/>
-            <g stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-              <circle cx="32" cy="17" r="4"/><line x1="32" y1="21" x2="32" y2="46"/>
-              <line x1="21" y1="28" x2="43" y2="28"/><path d="M18 36 Q20 48 32 50 Q44 48 46 36" fill="none"/>
-            </g>
-          </svg>
-        </div>
-        <div class="logo-tile" title="Lumen Beauty">
-          <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <circle cx="32" cy="32" r="29" stroke="currentColor" stroke-width="1.4"/>
-            <path d="M32 14 C33 24 34 30 44 32 C34 34 33 40 32 50 C31 40 30 34 20 32 C30 30 31 24 32 14 Z" fill="currentColor"/>
-          </svg>
-        </div>
-        <div class="logo-tile" title="Strata">
-          <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <circle cx="32" cy="32" r="29" stroke="currentColor" stroke-width="1.4"/>
-            <g stroke="currentColor" stroke-width="2" stroke-linecap="round">
-              <path d="M14 24 Q32 16 50 24"/><path d="M14 32 Q32 24 50 32"/><path d="M14 40 Q32 32 50 40"/>
-            </g>
-          </svg>
-        </div>
-        <div class="logo-tile" title="Orbit Media">
-          <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <circle cx="32" cy="32" r="29" stroke="currentColor" stroke-width="1.4"/>
-            <ellipse cx="32" cy="32" rx="20" ry="9" stroke="currentColor" stroke-width="1.6" transform="rotate(-18 32 32)"/>
-            <circle cx="32" cy="32" r="5" fill="currentColor"/>
-            <circle cx="14.5" cy="24" r="2" fill="currentColor"/>
-          </svg>
-        </div>
-        <div class="logo-tile" title="Paloma">
-          <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <circle cx="32" cy="32" r="29" stroke="currentColor" stroke-width="1.4"/>
-            <path d="M12 36 C20 24 28 24 32 30 C36 24 44 24 52 36 C42 32 36 34 32 40 C28 34 22 32 12 36 Z" fill="currentColor"/>
-          </svg>
-        </div>
-        <div class="logo-tile" title="Fernweh">
-          <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <circle cx="32" cy="32" r="29" stroke="currentColor" stroke-width="1.4"/>
-            <path d="M14 40 L24 24 L30 32 L36 22 L50 40 Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
-            <circle cx="41" cy="19" r="3.5" stroke="currentColor" stroke-width="1.6"/>
-          </svg>
-        </div>
+        <!-- filled from the admin brands list by loadBrandsIntoMarquees() in script.js;
+             no placeholder brands (client revision) -->
       </div>
     </div>
   </div>
 </section>
+  </div>
+</div>
 
 <!-- CONTACT — Client revision: "merge as one the Get in touch section and
      the 'I'm reaching out as a'... Improve visuals." These used to be two
@@ -962,127 +828,118 @@
      everything lives inside one shared card (.contact-form-panel), with a
      thin .contact-panel-divider marking the transition from "here's who
      we are" to "pick one to continue" instead of a big empty gap. -->
-<section id="contact" class="reveal" data-reveal="left">
+<section id="contact" class="reveal sw-chapter" data-reveal="left" data-sw-title="Contact">
   <div class="wrap contact-grid">
     <div class="contact-form-panel">
+      <!-- LET'S CONNECT (client revision, Nov 2026). Replaces "Get in touch /
+           Let's work together", the placeholder social icons (they linked
+           nowhere) and the two blurred photo tiles (Talent / Management).
+           Visitors now pick one of four inquiry types; the pick is sent to
+           /api/contact as `inquiryType` (its own column) and shown in
+           admin → Contact Responses. -->
       <div class="contact-info">
-        <span class="featured-italiccc">Get In Touch</span>
-        <h2>Let's work together</h2>
-        <p class="lede font-match-caption">Brand looking to book talent, or a creator looking for representation? Send us a message. A real human on the team will get back to you</p>
-
-        <!-- Client revision: removed the trust-stat strip (47 Creators
-             repped / 128 Brand deals closed / 24h Avg. reply time) that
-             used to sit here — the client felt it was redundant, since
-             the same numbers already appear in the About section above.
-             See initContactTrustCounters() removal in script.js and the
-             .contact-trust/.trust-* rules removed from style.css. -->
-        <div class="socials">
-          <a class="social-btn" href="#" aria-label="Instagram" onclick="return false;">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="2" y="2" width="20" height="20" rx="6" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="4.2" stroke="currentColor" stroke-width="1.8"/><circle cx="17.4" cy="6.6" r="1.2" fill="currentColor"/></svg>
-          </a>
-          <a class="social-btn" href="#" aria-label="TikTok" onclick="return false;">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M14 3v11.2a3.4 3.4 0 1 1-2.6-3.3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M14 3c.6 3 2.6 4.7 5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-          </a>
-          <a class="social-btn" href="#" aria-label="YouTube" onclick="return false;">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="2" y="5" width="20" height="14" rx="4" stroke="currentColor" stroke-width="1.8"/><path d="M10 9.5l5 2.5-5 2.5z" fill="currentColor"/></svg>
-          </a>
+        <p class="sw-kicker">Contact</p>
+        <h2 class="ct-h2" id="ctH2">Let's connect</h2>
+        <!-- Live statement (contact-fx.js): cycles through the four inquiry
+             types below with a bar sweep and a typed reveal. Decorative
+             duplicate of the option descriptions, so hidden from screen
+             readers; the START button opens the form for the type shown. -->
+        <div class="ct-live" id="ctLive">
+          <p class="ct-live-label" aria-hidden="true"><span id="ctLabel">Brand Partnerships</span><span id="ctIdx">01 / 04</span></p>
+          <div class="ct-live-box" aria-hidden="true">
+            <p class="ct-live-text" id="ctText">Book talent or pages for a campaign</p>
+            <span class="ct-bars" id="ctBars"></span>
+          </div>
+          <button type="button" class="ct-start" id="ctStart" aria-label="Start: Brand Partnerships"><span>Start</span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         </div>
+        <p class="lede font-match-caption">Pick what you're reaching out about and your message goes straight to the right person on our team.</p>
       </div>
 
       <div class="contact-panel-divider" aria-hidden="true"></div>
 
-      <!-- Chooser gate: shown first instead of the form. Two photo tiles —
-           Creator and Management (mapped to the existing "Brand" pill
-           value, since that's the pill the rest of the form/backend
-           already understands) — each carrying the same two-layer
-           photo + tone-gradient fallback used on the Categories rows, so
-           a missing/not-yet-uploaded photo (assets/contact-creator.jpg,
-           assets/contact-management.jpg, for now) never shows broken art.
-           Swap those two paths once final photography is ready. Photos
-           render dimmed/blurred by design (see .chooser-tile::before in
-           style.css) so the label reads clearly over any photo. Picking a
-           tile calls showContactForm(type) in script.js, which hides this,
-           reveals the form, and records the inquiry type on the hidden
-           #contactInquiryType field. -->
+      <!-- Each option is one whole button: the full card is the click/tap
+           target. showContactForm(type) in script.js hides this list,
+           shows the form and records the type. -->
       <div class="contact-chooser" id="contactChooser">
-        <p class="contact-chooser-label">I'm reaching out as a…</p>
-        <div class="chooser-tiles">
-          <button type="button" class="chooser-tile" data-choose="Creator" style="--tile-bg:url('assets/contact-creator.jpg'), linear-gradient(135deg, var(--coral) 0%, var(--ink) 130%);">
-            <span class="chooser-tile-arrow" aria-hidden="true">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </span>
-            <span class="chooser-tile-copy">
-              <span class="chooser-tile-label">Talent</span>
-              <span class="chooser-tile-sub">Creators, pages &amp; talent</span>
-            </span>
+        <p class="contact-chooser-label" id="contactChooserLabel">What can we help with?</p>
+        <div class="contact-options" role="group" aria-labelledby="contactChooserLabel">
+          <button type="button" class="contact-option" data-choose="Brand Partnerships">
+            <span class="contact-option-title">Brand Partnerships</span>
+            <span class="contact-option-sub">Book talent or pages for a campaign</span>
+            <svg class="contact-option-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
-          <button type="button" class="chooser-tile" data-choose="Brand" style="--tile-bg:url('assets/contact-management.jpg'), linear-gradient(135deg, var(--violet) 0%, var(--ink) 130%);">
-            <span class="chooser-tile-arrow" aria-hidden="true">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </span>
-            <span class="chooser-tile-copy">
-              <span class="chooser-tile-label">Management</span>
-              <span class="chooser-tile-sub">Brands &amp; agencies</span>
-            </span>
+          <button type="button" class="contact-option" data-choose="Talent Representation">
+            <span class="contact-option-title">Talent Representation</span>
+            <span class="contact-option-sub">Creators looking for management</span>
+            <svg class="contact-option-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button type="button" class="contact-option" data-choose="Media Page Representation">
+            <span class="contact-option-title">Media Page Representation</span>
+            <span class="contact-option-sub">Pages and channels looking for representation</span>
+            <svg class="contact-option-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button type="button" class="contact-option" data-choose="General Inquiry">
+            <span class="contact-option-title">General Inquiry</span>
+            <span class="contact-option-sub">Press, partnerships or anything else</span>
+            <svg class="contact-option-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
         </div>
       </div>
 
       <form class="contact-form" id="contactForm" style="display:none;">
-        <button type="button" class="contact-form-back" id="contactFormBack" aria-label="Back to selection">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          Back
-        </button>
-        <!-- The Brand/Creator/Other pill selector that used to live here was
-             retired — it duplicated the choice the visitor already made on
-             the Creator/Management tiles one step back. That choice still
-             flows into the submission the same way (see showContactForm()
-             in script.js, which sets this hidden field directly now instead
-             of simulating a pill click). -->
+        <div class="contact-form-head">
+          <button type="button" class="contact-form-back" id="contactFormBack" aria-label="Back to all options">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            All options
+          </button>
+          <h3 class="contact-form-type" id="contactFormType" tabindex="-1">Brand Partnerships</h3>
+        </div>
         <input type="hidden" id="contactInquiryType" value="">
         <div class="field"><label for="contactName">Name</label><input type="text" id="contactName" required></div>
         <div class="field"><label for="contactEmail">Email</label><input type="email" id="contactEmail" required></div>
-        <div class="field"><label for="contactMessage">Message</label><textarea id="contactMessage" required placeholder="Tell us about your brand or your content..."></textarea></div>
+        <div class="field"><label for="contactMessage">Message</label><textarea id="contactMessage" required placeholder="Tell us a bit about what you need..."></textarea></div>
+        <!-- "How did you hear about us?" — single-select pills (same look as
+             Campaign Type). "Word of mouth" and "Other" reveal the short
+             follow-up box below. Wired generically by initSourceFields() in
+             script.js via [data-source-field]; sent to /api/contact as
+             source + sourceDetail and shown in admin → Contact Responses. -->
+        <div class="field source-field" data-source-field>
+          <label id="contactSourceLabel">How did you hear about us?</label>
+          <input type="hidden" id="contactSource" value="">
+          <div class="inquiry-toggle" role="group" aria-labelledby="contactSourceLabel">
+            <button type="button" class="inquiry-pill" data-source="Word of mouth" aria-pressed="false">Word of mouth</button>
+            <button type="button" class="inquiry-pill" data-source="Instagram" aria-pressed="false">Instagram</button>
+            <button type="button" class="inquiry-pill" data-source="TikTok" aria-pressed="false">TikTok</button>
+            <button type="button" class="inquiry-pill" data-source="YouTube" aria-pressed="false">YouTube</button>
+            <button type="button" class="inquiry-pill" data-source="LinkedIn" aria-pressed="false">LinkedIn</button>
+            <button type="button" class="inquiry-pill" data-source="Google search" aria-pressed="false">Google search</button>
+            <button type="button" class="inquiry-pill" data-source="Event" aria-pressed="false">Event</button>
+            <button type="button" class="inquiry-pill" data-source="Other" aria-pressed="false">Other</button>
+          </div>
+          <div class="source-detail" hidden>
+            <label for="contactSourceDetail" data-source-detail-label>Who referred you?</label>
+            <input type="text" id="contactSourceDetail" maxlength="200" autocomplete="off">
+          </div>
+        </div>
         <button type="submit" class="btn btn-primary btn-contact-submit">
           <span>Send Message</span>
           <svg class="view-all-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
-        <p class="form-reassurance">Real humans read every message. Expect a reply within 1 business day</p>
+        <p class="form-reassurance">Real humans read every message, not AI. Expect a reply within 1 business day.</p>
       </form>
 
       <div class="form-success" id="contactSuccess" style="display:none;">
         <div class="success-icon">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </div>
-        <h3>Message sent</h3>
-        <p>Thanks for reaching out. A real human on the team will get back to you within 1 business day</p>
+        <h3 tabindex="-1">Message sent</h3>
+        <p id="contactSuccessText">Thanks for reaching out. A real non-AI human on the team will get back to you within 1 business day.</p>
         <button type="button" class="btn btn-ghost" id="contactSendAnother">Send another message</button>
       </div>
     </div>
   </div>
 </section>
-</main>
-
-<!-- Client revision: "make the footer of the main page into this" — the
-     client pointed at the talent-roster overlay's own footer (the .tr-footer
-     block further down this file, id="talentRosterOverlay"), which already
-     has this exact treatment: bigger chrome-gradient wordmark, the same
-     still/decorative 3D bridge mark from the hero centered between the
-     brand and the nav links, and a 3-column centered grid instead of the
-     plain 2-item flex row. Reusing .tr-footer here directly (rather than
-     copying its rules under a new name) so this stays pixel-identical to
-     that reference and to any future tweaks made there — it's a bit of a
-     misnomer now that it also styles the real page footer, not just the
-     talent-roster one, but see the big comment above .tr-footer's rules in
-     style.css for the full reasoning.
-     Unlike that overlay copy, this keeps the FAQ trigger button (client:
-     "don't forget the FAQ") — the overlay's version deliberately dropped it
-     since #faqTrigger must stay unique per page and this real footer's copy
-     already owns that id. Also unlike the overlay copy, the 3D mark here
-     needs its OWN mount/canvas ids (mainFooterOrbitMark/-Canvas) since the
-     talent-roster overlay's #footerOrbitMark already exists elsewhere on
-     this same page (see brand-orbit.js) — reusing those ids would collide. -->
-<footer class="tr-footer">
+<footer class="tr-footer sw-end">
   <div class="wrap footer-grid">
     <div class="brand">
       <svg class="brand-mark" width="32" height="32" viewBox="0 0 100 100">
@@ -1126,13 +983,69 @@
     </div>
 
     <div class="footer-links">
-      <a href="/home">Home</a><a href="/about">About</a><a href="/talent">Talent</a>
+      <a href="/home">Home</a><a href="/about">Our Story</a><a href="/talent">Talent</a>
       <a href="/services">Services</a><a href="/contact">Contact</a>
       <button type="button" class="footer-faq-link" id="faqTrigger" aria-expanded="false" aria-controls="faqPanel">FAQ</button>
     </div>
   </div>
   <p class="fineprint wrap">© 2026 BRXDGE. Brxdge to possibilities <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> <a href="admin.html" class="footer-admin-link">Manager Login</a></p>
 </footer>
+</div>
+</main>
+
+<!-- SIDEWAYS STRIP (client revision, Nov 2026: the old bottom area — a
+     big bridge drawing, a "Scroll to explore" line and a slide-style bar
+     with an 01 / 08 counter, dots and arrow buttons — "takes a lot of
+     space" and felt "like a ppt presentation"). One slim row instead:
+       left   — the section you're in; opens the list of every section
+       middle — a small bridge, one arch per section, each as long as its
+                section. It lights up as you cross it, a marker shows where
+                you are, and every arch jumps to its section.
+       right  — the next section by name ("Back to start" on the last one)
+     sideways.js builds the arches and names from each .sw-chapter's
+     data-sw-title, so it always matches the sections shown. -->
+<nav class="sw-rail" id="swRail" aria-label="Homepage sections">
+  <button type="button" class="sw-rail-now" id="swRailNow" aria-haspopup="dialog" aria-controls="swSheet">
+    <span class="sw-rail-name" id="swRailName" aria-live="polite">Home</span>
+    <svg class="sw-rail-caret" width="10" height="10" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 15l6-6 6 6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </button>
+  <div class="sw-rail-map" id="swRailMap">
+    <svg class="sw-rail-bridge" id="swRailBridge" aria-hidden="true" focusable="false"></svg>
+    <ol class="sw-rail-dots" id="swRailDots"></ol>
+    <span class="sw-rail-here" id="swRailHere" aria-hidden="true"></span>
+  </div>
+  <button type="button" class="sw-rail-next" id="swRailNext" data-sw-goto="1">
+    <span class="sw-rail-next-k" id="swRailNextK">Next</span>
+    <span class="sw-rail-next-t" id="swRailNextT">What we do</span>
+    <svg class="sw-rail-next-i" width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </button>
+</nav>
+<div class="sw-sheet" id="swSheet" role="dialog" aria-modal="true" aria-label="Jump to a section">
+  <div class="sw-sheet-backdrop" data-sw-close-sheet></div>
+  <div class="sw-sheet-panel"><ol id="swSheetList"></ol></div>
+</div>
+
+
+<!-- Client revision: "make the footer of the main page into this" — the
+     client pointed at the talent-roster overlay's own footer (the .tr-footer
+     block further down this file, id="talentRosterOverlay"), which already
+     has this exact treatment: bigger chrome-gradient wordmark, the same
+     still/decorative 3D bridge mark from the hero centered between the
+     brand and the nav links, and a 3-column centered grid instead of the
+     plain 2-item flex row. Reusing .tr-footer here directly (rather than
+     copying its rules under a new name) so this stays pixel-identical to
+     that reference and to any future tweaks made there — it's a bit of a
+     misnomer now that it also styles the real page footer, not just the
+     talent-roster one, but see the big comment above .tr-footer's rules in
+     style.css for the full reasoning.
+     Unlike that overlay copy, this keeps the FAQ trigger button (client:
+     "don't forget the FAQ") — the overlay's version deliberately dropped it
+     since #faqTrigger must stay unique per page and this real footer's copy
+     already owns that id. Also unlike the overlay copy, the 3D mark here
+     needs its OWN mount/canvas ids (mainFooterOrbitMark/-Canvas) since the
+     talent-roster overlay's #footerOrbitMark already exists elsewhere on
+     this same page (see brand-orbit.js) — reusing those ids would collide. -->
+<!-- (main footer moved inside the sideways track, end of <main>) -->
 
 <!-- FAQ WIDGET — used to be an inline section before Contact, then a
      popup opened by an always-floating bottom-right button; the floating
@@ -1167,7 +1080,7 @@
           <span>Can I request multiple creators?</span>
           <svg class="faq-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
-        <div class="faq-answer"><p>Yes, most campaigns run with a small cast rather than a single creator. Build your roster from the talent directory and send it over as one brief.</p></div>
+        <div class="faq-answer"><p>Yes, most campaigns run with a small cast rather than a single creator. Build your roster from the talent directory.</p></div>
       </div>
       <div class="faq-item">
         <button type="button" class="faq-question" aria-expanded="false">
@@ -1242,6 +1155,24 @@
       <div class="field"><label for="contactPopupName">Name</label><input type="text" id="contactPopupName" required></div>
       <div class="field"><label for="contactPopupEmail">Email</label><input type="email" id="contactPopupEmail" required></div>
       <div class="field"><label for="contactPopupMessage">Message</label><textarea id="contactPopupMessage" required placeholder="Tell us about your brand or your content..."></textarea></div>
+      <div class="field source-field" data-source-field>
+        <label id="contactPopupSourceLabel">How did you hear about us?</label>
+        <input type="hidden" id="contactPopupSource" value="">
+        <div class="inquiry-toggle" role="group" aria-labelledby="contactPopupSourceLabel">
+          <button type="button" class="inquiry-pill" data-source="Word of mouth" aria-pressed="false">Word of mouth</button>
+          <button type="button" class="inquiry-pill" data-source="Instagram" aria-pressed="false">Instagram</button>
+          <button type="button" class="inquiry-pill" data-source="TikTok" aria-pressed="false">TikTok</button>
+          <button type="button" class="inquiry-pill" data-source="YouTube" aria-pressed="false">YouTube</button>
+          <button type="button" class="inquiry-pill" data-source="LinkedIn" aria-pressed="false">LinkedIn</button>
+          <button type="button" class="inquiry-pill" data-source="Google search" aria-pressed="false">Google search</button>
+          <button type="button" class="inquiry-pill" data-source="Event" aria-pressed="false">Event</button>
+          <button type="button" class="inquiry-pill" data-source="Other" aria-pressed="false">Other</button>
+        </div>
+        <div class="source-detail" hidden>
+          <label for="contactPopupSourceDetail" data-source-detail-label>Who referred you?</label>
+          <input type="text" id="contactPopupSourceDetail" maxlength="200" autocomplete="off">
+        </div>
+      </div>
       <div class="modal-actions">
         <button type="submit" class="btn btn-primary">Send Message</button>
       </div>
@@ -1319,6 +1250,24 @@
       </div>
 
       <div class="field"><label for="briefMessage">Additional Information <span class="field-optional">(optional)</span></label><textarea id="briefMessage" placeholder="Creative direction, must-haves, examples you like..."></textarea></div>
+      <div class="field source-field" data-source-field>
+        <label id="briefSourceLabel">How did you hear about us?</label>
+        <input type="hidden" id="briefSource" value="">
+        <div class="inquiry-toggle" role="group" aria-labelledby="briefSourceLabel">
+          <button type="button" class="inquiry-pill" data-source="Word of mouth" aria-pressed="false">Word of mouth</button>
+          <button type="button" class="inquiry-pill" data-source="Instagram" aria-pressed="false">Instagram</button>
+          <button type="button" class="inquiry-pill" data-source="TikTok" aria-pressed="false">TikTok</button>
+          <button type="button" class="inquiry-pill" data-source="YouTube" aria-pressed="false">YouTube</button>
+          <button type="button" class="inquiry-pill" data-source="LinkedIn" aria-pressed="false">LinkedIn</button>
+          <button type="button" class="inquiry-pill" data-source="Google search" aria-pressed="false">Google search</button>
+          <button type="button" class="inquiry-pill" data-source="Event" aria-pressed="false">Event</button>
+          <button type="button" class="inquiry-pill" data-source="Other" aria-pressed="false">Other</button>
+        </div>
+        <div class="source-detail" hidden>
+          <label for="briefSourceDetail" data-source-detail-label>Who referred you?</label>
+          <input type="text" id="briefSourceDetail" maxlength="200" autocomplete="off">
+        </div>
+      </div>
 
       <div class="modal-actions">
         <button type="submit" class="btn btn-primary">Submit Campaign Request</button>
@@ -1367,7 +1316,7 @@
     <!-- Client revision: icon-only close button instead of the "Back to
          Roster" pill — same X-icon-circle treatment already used for
          #bgBack (see .tr-back-close / .bg-back-close in style.css). -->
-    <button class="mk-back tr-back-close" id="trBack" aria-label="Close">
+    <button class="mk-back tr-back-close mk-close" id="trBack" aria-label="Close">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
     </button>
 
@@ -1583,7 +1532,7 @@
       </div>
 
       <div class="footer-links">
-        <a href="/home">Home</a><a href="/about">About</a>
+        <a href="/home">Home</a><a href="/about">Our Story</a>
         <a href="/services">Services</a><a href="/contact">Contact</a>
       </div>
     </div>
@@ -1591,116 +1540,8 @@
   </footer>
 </div>
 
-<!-- COMPANY BACKGROUND — opened from the About section's "See Our
-     Background" button (#viewBackgroundBtn). Horizontal-scroll story with
-     3 main panels (Manifesto / Where We Are Now / The Team) bridged by
-     2 narrow photo "connectors". See the big CSS comment above
-     ".background-overlay" in style.css for how the scroll mechanics work,
-     and initBackground()/updateBgTrack() in script.js for the JS side.
-     The Team panel reuses the #managersGrid container and initManagers()
-     render logic that used to live in the homepage's standalone #managers
-     section (moved here wholesale, in place of the old placeholder
-     Founders panel) — see the top of the MANAGERS section in style.css
-     for how that render logic changed (single column, photo inside each
-     card) in a later revision. -->
-<div class="mediakit-overlay background-overlay" id="backgroundOverlay">
-  <button class="mk-back bg-back-close" id="bgBack" aria-label="Close">
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-  </button>
-
-  <div class="bg-progress" id="bgProgress" aria-hidden="true">
-    <button type="button" class="bg-progress-dot" data-bg-dot="0" aria-label="Manifesto"></button>
-    <button type="button" class="bg-progress-dot" data-bg-dot="1" aria-label="Where We Are Now"></button>
-    <button type="button" class="bg-progress-dot" data-bg-dot="2" aria-label="The Team"></button>
-  </div>
-
-  <div class="bg-scrollpad" id="bgScrollPad">
-    <div class="bg-stage" id="bgStage">
-      <div class="bg-track" id="bgTrack">
-
-        <!-- PANEL 1 — MANIFESTO -->
-        <section class="bg-panel" data-bg-panel="0">
-          <div class="bg-panel-inner">
-            <div class="bg-panel-content">
-              <div class="bg-kicker">Our Manifesto</div>
-              <h2 class="bg-headline">We built the bridge we wished existed</h2>
-              <p class="bg-lede">Every creator we work with has a story about a brand deal that fell through, a contract nobody explained, or a DM that went unanswered for three weeks. BRXDGE exists to be the opposite of that, end to end.</p>
-              <p class="bg-lede">No templates. No roster-padding. No creator treated like a line item on someone else's media kit. We measure our own success by how far the people we represent get to go.</p>
-              <div class="bg-pillars">
-                <div class="bg-pillar">
-                  <div class="bg-pillar-num">01</div>
-                  <div class="bg-pillar-title">Transparency First</div>
-                  <div class="bg-pillar-desc">Real numbers, real terms, nothing buried in fine print</div>
-                </div>
-                <div class="bg-pillar">
-                  <div class="bg-pillar-num">02</div>
-                  <div class="bg-pillar-title">Creator-Led Strategy</div>
-                  <div class="bg-pillar-desc">Built around your audience, never a template</div>
-                </div>
-                <div class="bg-pillar">
-                  <div class="bg-pillar-num">03</div>
-                  <div class="bg-pillar-title">Real Relationships</div>
-                  <div class="bg-pillar-desc">Hands-on management, not a ticket queue</div>
-                </div>
-                <div class="bg-pillar">
-                  <div class="bg-pillar-num">04</div>
-                  <div class="bg-pillar-title">Long-Term Growth</div>
-                  <div class="bg-pillar-desc">Careers we build for years, not one campaign</div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <div class="bg-connector" data-bg-connector="0">
-          <img class="bg-connector-img" src="https://picsum.photos/seed/brxdge-bg-connector-1/700/1400" alt="" loading="lazy">
-          <div class="bg-connector-fade" aria-hidden="true"></div>
-          <span class="bg-connector-caption">Where It Started</span>
-        </div>
-
-        <!-- PANEL 2 — WHERE WE ARE NOW (formerly "About Us") -->
-        <section class="bg-panel" data-bg-panel="1">
-          <div class="bg-panel-inner">
-            <div class="bg-panel-content">
-              <div class="bg-kicker">Where We Are Now</div>
-              <h2 class="bg-headline">Hands-on management, without the corporate feel</h2>
-              <p class="bg-lede">We handle everything from content strategy and audience growth to contract negotiation and brand matchmaking, so our talent can spend their time making things people actually want to watch, not managing spreadsheets.</p>
-              <p class="bg-lede">Every creator on our roster gets a strategy built around their actual audience, not a template pulled from someone else's playbook.</p>
-            </div>
-          </div>
-        </section>
-
-        <div class="bg-connector" data-bg-connector="1">
-          <img class="bg-connector-img" src="https://picsum.photos/seed/brxdge-bg-connector-3/700/1400" alt="" loading="lazy">
-          <div class="bg-connector-fade" aria-hidden="true"></div>
-          <span class="bg-connector-caption">Who's Behind It</span>
-        </div>
-
-        <!-- PANEL 3 — THE TEAM (managers, moved in from the homepage's old
-             standalone #managers section; replaces the former placeholder
-             Founders panel). #managersGrid is the exact same container
-             initManagers() in script.js already renders into — see the
-             top-of-file comment on #backgroundOverlay. -->
-        <section class="bg-panel" data-bg-panel="2">
-          <div class="bg-panel-inner">
-            <div class="bg-panel-content">
-              <div class="bg-kicker">The Team</div>
-              <h2 class="bg-headline">The managers behind every deal</h2>
-              <p class="bg-lede">Not a ticket queue, a small team of people who actually pick up the phone</p>
-              <div class="managers-grid" id="managersGrid"></div>
-            </div>
-          </div>
-        </section>
-
-      </div>
-    </div>
-  </div>
-
-  <div class="bg-scrollcue" id="bgScrollCue" aria-hidden="true">
-    <span>Scroll to explore</span>
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-  </div>
-</div>
+<!-- (The "Our Story" overlay was merged into the About Us section of the
+     sideways homepage — manifesto and team now live there.) -->
 
 <!-- MEDIA KIT FULL VIEW -->
 <div class="mediakit-overlay" id="mediakitOverlay">
@@ -1742,9 +1583,10 @@
       </g>
     </svg>
   </div>
-  <button class="mk-back" id="mkBack">
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M15 5l-7 7 7 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    Back to Roster
+  <!-- Close sits top-right like every other pop-up (client revision,
+       Nov 2026); it was a "Back to Roster" pill top-left. -->
+  <button class="mk-back mk-close" id="mkBack" aria-label="Close profile">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
   </button>
 
   <!-- Theme/copy-link/share/QR — collapsed behind one toggle button fixed
@@ -1813,9 +1655,8 @@
      mechanic as the talent media kit above (.mediakit-overlay/.mk-back)
      instead of introducing a second overlay system. -->
 <div class="mediakit-overlay" id="blogOverlay">
-  <button class="mk-back" id="blogBack">
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M15 5l-7 7 7 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    Back
+  <button class="mk-back mk-close" id="blogBack" aria-label="Close">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
   </button>
   <div class="wrap">
     <div id="blogPostContent"></div>
@@ -1889,12 +1730,14 @@
      loader, the entrance animations) can even start. See loadJsPdfLib()
      in script.js. -->
 <script src="config.js?v=2"></script>
-<script src="talent-wizard.js?v=3"></script>
-<script src="script.js?v=57"></script>
+<script src="talent-wizard.js?v=4"></script>
+<script src="script.js?v=63"></script>
+<script src="sideways.js?v=20"></script>
 <!-- Animated 3D brand mark (hero) — separate module so a WebGL/module
      failure can never take script.js's markup/roster/admin logic down
      with it. Self-hosted three.js build in assets/vendor/, no CDN. -->
-<script type="module" src="brand-orbit.js?v=8"></script>
+<script src="hero-smoke.js?v=7" defer></script>
+<script type="module" src="brand-orbit.js?v=9"></script>
 <!-- Animated 3D brand mark (loader) — its own short-lived scene/module,
      deliberately NOT shared with brand-orbit.js: the loader mark is a
      one-shot ~6.25s render that must never compete with or be torn down
@@ -1902,5 +1745,8 @@
      constants here are hardcoded to match script.js's loader interval —
      see the comments in both files if that cadence ever changes. -->
 <script type="module" src="loader-bridge.js?v=8"></script>
+<script src="nav-float.js?v=1" defer></script>
+<script src="contact-fx.js?v=1" defer></script>
+<script src="headline-fx.js?v=2" defer></script>
 </body>
 </html>

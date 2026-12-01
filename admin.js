@@ -1788,33 +1788,102 @@ async function fetchPostThumbnail(platform, url){
 /* ============================================================
    PAGE: CONTACT RESPONSES
    ============================================================ */
+// "Instagram", "Word of mouth (Jane Doe)", or '' for messages sent before
+// the site asked "How did you hear about us?".
+function formatMessageSource(m){
+  if(!m || !m.source) return '';
+  return m.sourceDetail ? `${m.source} (${m.sourceDetail})` : m.source;
+}
+
+// Which of the site's four contact options a message came through
+// (client revision, Nov 2026): Brand Partnerships, Talent Representation,
+// Media Page Representation or General Inquiry. Messages sent before that
+// carry it as an "[Inquiry type: Brand]" line at the top of the text
+// instead, so those are read from there.
+const MESSAGE_TYPES = ['Brand Partnerships', 'Talent Representation', 'Media Page Representation', 'General Inquiry'];
+const LEGACY_MESSAGE_TYPES = { Brand: 'Brand Partnerships', Creator: 'Talent Representation', Page: 'Media Page Representation', Other: 'General Inquiry' };
+function messageType(m){
+  if(!m) return '';
+  if(m.inquiryType) return m.inquiryType;
+  const legacy = /^\[Inquiry type: ([^\]]+)\]/.exec(m.message || '');
+  return legacy ? (LEGACY_MESSAGE_TYPES[legacy[1]] || legacy[1]) : '';
+}
+// The message text without the legacy "[Inquiry type: …]" line.
+function messageBody(m){
+  return String((m && m.message) || '').replace(/^\[Inquiry type: [^\]]+\]\s*/, '');
+}
+let messagesTypeFilter = 'All';
+
+// One stat card per answer, most common first — a quick read on which
+// channels are actually bringing in brands and talent. Only counts
+// messages that answered (older ones predate the question).
+function buildSourceBreakdown(){
+  const counts = {};
+  messagesData.forEach(m => { if(m.source) counts[m.source] = (counts[m.source] || 0) + 1; });
+  const entries = Object.entries(counts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  if(!entries.length) return '';
+  const answered = entries.reduce((sum, [, n]) => sum + n, 0);
+  return `
+    <div class="source-breakdown-head">
+      <h2>How they heard about us</h2>
+      <p>${answered} of ${messagesData.length} message${messagesData.length === 1 ? '' : 's'} answered</p>
+    </div>
+    <div class="stat-row">
+      ${entries.map(([source, n]) => `
+        <div class="stat-card">
+          <div class="lbl">${escapeHtml(source)}</div>
+          <div class="val">${n} <span class="stat-pct">${Math.round((n / answered) * 100)}%</span></div>
+        </div>
+      `).join('')}
+    </div>
+  `;
+}
+
 function renderMessagesPage(){
+  const typeCounts = {};
+  messagesData.forEach(m => { const t = messageType(m); if(t) typeCounts[t] = (typeCounts[t] || 0) + 1; });
+  if(messagesTypeFilter !== 'All' && !typeCounts[messagesTypeFilter]) messagesTypeFilter = 'All';
+  const visible = messagesData
+    .map((m, i) => ({ m, i }))
+    .filter(({ m }) => messagesTypeFilter === 'All' || messageType(m) === messagesTypeFilter);
+  const filterChips = ['All', ...MESSAGE_TYPES].map(t => {
+    const n = t === 'All' ? messagesData.length : (typeCounts[t] || 0);
+    return `<button type="button" class="chip${t === messagesTypeFilter ? ' active' : ''}" data-msg-type="${escapeHtml(t)}" aria-pressed="${t === messagesTypeFilter}"${n || t === 'All' ? '' : ' disabled'}>${escapeHtml(t)} <span class="chip-count">${n}</span></button>`;
+  }).join('');
   document.getElementById('page-messages').innerHTML = `
     <h1 class="page-title">Contact Responses</h1>
     <p class="page-sub">Everyone who's submitted the site's contact form.</p>
 
+    ${buildSourceBreakdown()}
+
     <div class="panel">
-      <div class="panel-head"><div><h2>Messages</h2><p>${messagesData.length} total</p></div></div>
+      <div class="panel-head"><div><h2>Messages</h2><p>${messagesTypeFilter === 'All' ? `${messagesData.length} total` : `${visible.length} of ${messagesData.length}`}</p></div></div>
+      <div class="msg-type-filter" role="group" aria-label="Filter by inquiry type">${filterChips}</div>
       <div class="table-scroll">
       <table class="data-table">
-        <thead><tr><th>Date</th><th>Name</th><th>Email</th><th>Talent</th><th>Message</th><th></th></tr></thead>
+        <thead><tr><th>Date</th><th>Type</th><th>Name</th><th>Email</th><th>Talent</th><th>Heard via</th><th>Message</th><th></th></tr></thead>
         <tbody id="messagesTbody"></tbody>
       </table>
       </div>
     </div>
   `;
+  document.querySelectorAll('#page-messages [data-msg-type]').forEach(chip => {
+    chip.addEventListener('click', () => { messagesTypeFilter = chip.dataset.msgType; renderMessagesPage(); });
+  });
   const tbody = document.getElementById('messagesTbody');
-  if(!messagesData.length){
-    tbody.innerHTML = `<tr><td colspan="6" style="color:var(--muted); padding:16px 0;">No messages yet.</td></tr>`;
+  if(!visible.length){
+    tbody.innerHTML = `<tr><td colspan="8" style="color:var(--muted); padding:16px 0;">${messagesData.length ? 'No messages of this type.' : 'No messages yet.'}</td></tr>`;
     return;
   }
-  tbody.innerHTML = messagesData.map((m, i) => `
+  tbody.innerHTML = visible.map(({ m, i }) => `
     <tr class="clickable-row" data-open="${i}">
       <td style="white-space:nowrap;">${new Date(m.receivedAt).toLocaleDateString()}</td>
+      <td>${messageType(m) ? `<span class="msg-type-tag">${escapeHtml(messageType(m))}</span>` : '—'}</td>
       <td><b>${escapeHtml(m.name)}</b></td>
       <td>${escapeHtml(m.email)}</td>
       <td>${escapeHtml(m.talent) || '—'}</td>
-      <td class="truncate">${escapeHtml(m.message)}</td>
+      <td>${escapeHtml(formatMessageSource(m)) || '—'}</td>
+      <td class="truncate">${escapeHtml(messageBody(m))}</td>
       <td class="table-actions"><button class="btn btn-danger btn-sm" data-delete="${i}">Delete</button></td>
     </tr>
   `).join('');
@@ -1853,7 +1922,9 @@ function openMessageModal(m){
     <button class="modal-close" data-close>&times;</button>
     <h3>${escapeHtml(m.name)}</h3>
     <p class="sub">${escapeHtml(m.email)} · ${new Date(m.receivedAt).toLocaleString()}${m.talent ? ' · Re: ' + escapeHtml(m.talent) : ''}</p>
-    <p style="white-space:pre-wrap; line-height:1.5; font-size:14.5px;">${escapeHtml(m.message)}</p>
+    ${messageType(m) ? `<p class="sub" style="margin-top:-6px;">Inquiry type: <b>${escapeHtml(messageType(m))}</b></p>` : ''}
+    ${m.source ? `<p class="sub" style="margin-top:-6px;">Heard about us via: <b>${escapeHtml(formatMessageSource(m))}</b></p>` : ''}
+    <p style="white-space:pre-wrap; line-height:1.5; font-size:14.5px;">${escapeHtml(messageBody(m))}</p>
     <div class="modal-actions">
       <button type="button" class="btn btn-danger" style="width:auto; margin-right:auto;" data-delete-msg>Delete</button>
       <a class="btn btn-primary" style="width:auto; text-decoration:none;" href="${replyMailtoHref(m)}">Reply by Email</a>

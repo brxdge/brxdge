@@ -7204,6 +7204,18 @@ html.dark-mode .creator-panel::before{
   font-size: 0.92em;
 }
 
+/* "How did you hear about us?" (every public lead form — see
+   initSourceFields() in script.js). The pills reuse .inquiry-toggle /
+   .inquiry-pill as-is; this only spaces out the follow-up box that
+   "Word of mouth" / "Other" reveal, and makes sure [hidden] really hides
+   it even if a broader .field rule ever sets display on its children. */
+.source-detail{ margin-top: 12px; }
+.source-detail[hidden]{ display: none; }
+.source-detail input:focus{
+  outline: none; border-color: var(--coral); background: var(--panel);
+  box-shadow: 0 0 0 3px rgba(90,90,90,0.14);
+}
+
 /* Campaign Type / Deliverables pill groups reuse the contact form's
    .inquiry-toggle/.inquiry-pill look for visual consistency. Campaign Type
    behaves as a single-select (radio-like); Deliverables allows multiple
@@ -7759,3 +7771,83 @@ html.dark-mode .creator-panel::before{
   .bg-stats-bar .stat:nth-child(n+3){ padding-left: 0; }
   .bg-headline{ font-size: clamp(30px, 9vw, 44px); line-height: 1.06; }
 }
+
+
+/* =========================================================================
+   TALENT PAGE FILTERS (client revision, Nov 2026)
+   Niche / Platform / Location / Audience Size are the primary filters on
+   the "Browse Our Talent & Pages" list, always visible in one row — they
+   replaced the gender-first popup and gender chips. Same controls and
+   styling as the old collapsible panel above, just never collapsed.
+========================================================================= */
+.tr-filters-panel.tr-filters-panel--primary,
+.tr-filters-panel.tr-filters-panel--primary.show{
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  max-width: 1180px;
+  max-height: none;
+  opacity: 1;
+  overflow: visible;
+  margin: 0 auto 30px;
+  padding: 20px 24px;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: var(--radius-md);
+}
+.tr-filters-panel--primary .tr-filter-group--platform .tr-chip-multi{ display: flex; flex-wrap: wrap; gap: 8px; }
+.view-all-wrap .view-all-btn.btn-primary{ padding: 16px 30px; }
+@media (max-width: 860px){
+  .tr-filters-panel.tr-filters-panel--primary,
+  .tr-filters-panel.tr-filters-panel--primary.show{ grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tr-filters-panel--primary .tr-filter-group--platform{ grid-column: span 2; order: 4; }
+}
+@media (max-width: 560px){
+  .tr-filters-panel.tr-filters-panel--primary,
+  .tr-filters-panel.tr-filters-panel--primary.show{ grid-template-columns: 1fr; padding: 16px; }
+  .tr-filters-panel--primary .tr-filter-group--platform{ grid-column: span 1; }
+}
+
+/* Campaign / case-study cards without a real photo (client revision,
+   Nov 2026: no generated placeholder images) — text-only, full width. */
+.campaign-card.no-cover,
+.campaign-card.no-cover:nth-child(even){ grid-template-columns: 1fr; }
+.campaign-card.no-cover .campaign-card-body,
+.campaign-card.no-cover:nth-child(even) .campaign-card-body{ grid-column: 1; grid-row: 1; }
+
+/* Footer wordmark isn't a link, so it shouldn't react to the mouse
+   (client revision, Nov 2026: no misleading hovers). The navbar logo,
+   which is a real link home, keeps its hover. */
+.tr-footer .brand:hover{ opacity: 1; }
+
+/* "Are you a creator?" list items are information, not links: no hover
+   movement or colour change (client revision, Nov 2026). */
+.creator-handles-list li:hover{ background: transparent; transform: none; }
+.creator-handles-list li:hover .creator-handle-icon{ background: var(--ink); color: var(--coral); }
+
+/* =========================================================
+   POP-UP CLOSE BUTTONS TOP-RIGHT (client revision, Nov 2026)
+   The talent list (#trBack), a talent's profile (#mkBack) and a case
+   study / article (#blogBack) now close from a round X in the top-right
+   corner, like the site's other pop-ups. What used to sit there moves
+   one button to the left, on the same row: the list's "Talents (N)"
+   shortlist and the profile's share/actions menu.
+========================================================= */
+.mk-back.mk-close{ left: auto; right: 22px; width: 44px; height: 44px; padding: 0; gap: 0; justify-content: center; }
+.tr-talents-wrap{ top: 27px; right: 78px; }
+.mk-hero-actions{ top: 27px; right: 78px; }
+@media (max-width: 480px){
+  .mk-back.mk-close{ top: 14px; right: 14px; width: 38px; height: 38px; }
+  .tr-talents-wrap{ top: 16px; right: 62px; }
+  .mk-hero-actions{ top: 18px; right: 62px; }
+}
+/* With the profile's close X right beside it, the share/actions menu no
+   longer turns its own button into a second X when open: it keeps the
+   menu icon and shows "open" by turning white. */
+.mk-hero-actions.open .mk-hero-actions-toggle{ transform: none; background: rgba(255,255,255,0.94); color: #14161A; border-color: #fff; }
+.mk-hero-actions.open .mk-hero-actions-toggle-icon--menu{ opacity: 1; transform: scale(1); }
+.mk-hero-actions.open .mk-hero-actions-toggle-icon--close{ opacity: 0; transform: scale(0.5); }
+
+/* Phone tab bar: labels stay on one line now that one reads "Our Story"
+   (client revision, Nov 2026); each tab takes the width its label needs. */
+.mobile-tabbar a{ flex: 1 1 auto; white-space: nowrap; padding: 6px 3px; }
+@media (max-width: 350px){ .mobile-tabbar a{ font-size: 11px; } }

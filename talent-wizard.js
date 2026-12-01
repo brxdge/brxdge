@@ -27,7 +27,9 @@
 ========================================================= */
 (function () {
   const PLATFORMS = ['Instagram', 'TikTok', 'YouTube', 'Twitter / X', 'Facebook', 'Snapchat', 'Twitch', 'LinkedIn', 'Pinterest', 'Threads', 'Other'];
-  const NICHE_SUGGESTIONS = ['Lifestyle', 'Gaming', 'Comedy', 'Food', 'Music', 'Fashion', 'Fitness', 'Beauty', 'Travel', 'Tech', 'Parenting', 'Education'];
+  // The first seven match the homepage's "Our Talent" categories (client revision,
+  // Nov 2026: Gaming became Streaming); the rest are extra suggestions.
+  const NICHE_SUGGESTIONS = ['Comedy', 'Streaming', 'Music', 'Fitness', 'Lifestyle', 'Food', 'Sports', 'Fashion', 'Beauty', 'Travel', 'Tech', 'Parenting', 'Education'];
   const CONTENT_FORMAT_OPTIONS = ['Short-form video', 'Long-form video', 'UGC', 'Reels', 'Lifestyle', 'Product integration', 'Livestreams', 'Photography', 'Written content'];
   const AVAILABLE_FOR_GROUPS = [
     { group: 'Sponsored Content', items: ['TikTok videos', 'Instagram Reels', 'Instagram Stories', 'UGC', 'Product demonstrations', 'Testimonials', 'Lifestyle content', 'Unboxing'] },
