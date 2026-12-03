@@ -516,6 +516,10 @@ html.sw .sw-brands .logo-marquee-group{
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(12px, 1.4vw, 20px); padding: 0;
 }
 html.sw .sw-brands .logo-marquee-group > .logo-tile:nth-child(n+9){ display: none; }
+/* logo-switch.js: with more than 8 brands the tiles flip through all of
+   them; with reduced motion every logo is shown in the grid instead */
+html.sw .sw-brands #brandLogos.logos-all .logo-marquee-group > .logo-tile:nth-child(n+9){ display: flex; }
+html.sw .sw-brands #brandLogos.logos-switch .logo-tile{ backface-visibility: hidden; will-change: transform; }
 html.sw .sw-brands .logo-marquee .logo-tile,
 html.sw .sw-brands .logo-marquee .logo-tile:hover{
   width: auto; aspect-ratio: 3 / 2; border-radius: 16px; transform: none; box-shadow: none;
@@ -1168,6 +1172,20 @@ html.sw .sw-reel-c{ aspect-ratio: 4 / 3; }
   html.sw .sw-aud-sec .sw-steps li{ opacity: 1; }
 }
 
+/* More room between the divider lines and the text in the audience and
+   About columns. These columns are <section>s, and the generic
+   ".sw-chapter section { padding: 0 }" rule was out-ranking their own
+   padding, so the text sat right against the line. The extra
+   .sw-chapter in these selectors makes them win. */
+@media (min-width: 821px){
+  html.sw .sw-chapter .sw-aud-sec,
+  html.sw .sw-chapter .sw-about-block{ padding-left: clamp(36px, 3.4vw, 60px); }
+}
+@media (max-width: 820px){
+  html.sw .sw-chapter .sw-aud-sec,
+  html.sw .sw-chapter .sw-about-block{ padding: 30px 0 0; }
+}
+
 /* =========================================================================
    LET'S CONNECT — text effects from the third reference (Nov 2026): a dark
    stage, one mono statement that is swept away by a row of bars and typed
@@ -1259,20 +1277,9 @@ html.sw #what-we-do .sw-service-frame{ border-color: rgba(225, 228, 235, .12); }
 html.sw #what-we-do .sw-service-title{ font-size: clamp(16px, 1.3vw, 20px); letter-spacing: .005em; }
 
 html.sw [data-fx]{ position: relative; }
-html.sw .fx-w{ display: inline-block; white-space: nowrap; }
-html.sw .fx-ready .fx-c{ opacity: 0; }
-html.sw .fx-ready .fx-c.on{ opacity: 1; }
-html.sw .fx-cur{ display: inline-block; position: relative; width: 0; height: 1em; vertical-align: baseline; }
-html.sw .fx-cur::after{
-  content: ''; position: absolute; left: .05em; bottom: .02em; width: .46em; height: .8em;
-  background: var(--sw-bright); animation: ctBlink 1s steps(1) infinite;
-}
-html.sw .fx-bars{ position: absolute; inset: 0; pointer-events: none; }
-html.sw .fx-bar{ position: absolute; display: flex; align-items: center; clip-path: inset(0 100% 0 0); }
-html.sw .fx-bar i{ flex: 1 1 0; height: 100%; border-radius: 999px; background: var(--sw-bright); }
-html.sw .fx-bar i:nth-of-type(2){ flex-grow: 1.5; }
-html.sw .fx-bar b{ flex: 0 0 auto; width: .34em; height: .34em; margin: 0 .16em; border-radius: 50%; background: var(--sw-bright); }
-@media (prefers-reduced-motion: reduce){ html.sw .fx-cur::after{ animation: none; } }
+/* headings fade in as they come into view (see headline-fx.js) */
+html.sw .fx-ready{ opacity: 0; transition: opacity .8s ease; }
+html.sw .fx-ready.fx-in{ opacity: 1; }
 /* flat backgrounds: no soft orbs in these three headings */
 html.sw #what-we-do .sw-orbs, html.sw #sw-who .sw-orbs, html.sw #about .sw-orbs{ display: none; }
 
