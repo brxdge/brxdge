@@ -10,11 +10,11 @@ html .navbar{
   padding: 9px 12px 9px 10px; column-gap: 12px;
   background: rgba(7, 7, 9, 0.93);
   backdrop-filter: blur(16px) saturate(150%); -webkit-backdrop-filter: blur(16px) saturate(150%);
-  border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 8px;
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35), 0 1px 0 rgba(255, 255, 255, 0.04) inset;
+  border: 0; border-radius: 8px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
   grid-template-columns: 1fr auto 1fr;
 }
-html .navbar.scrolled{ padding: 9px 12px 9px 10px; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35), 0 1px 0 rgba(255, 255, 255, 0.04) inset; }
+html .navbar.scrolled{ padding: 9px 12px 9px 10px; border: 0; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35); }
 html .navbar .nav-links, html .navbar .mobile-top-link{ display: none !important; }
 html .navbar .brand{ gap: 9px; }
 html .navbar .brand-name{ font-size: 15px; letter-spacing: 0.22em; }
