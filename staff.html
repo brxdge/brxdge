@@ -9,12 +9,21 @@
 <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/staff.css?v=3">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Inter:wght@400;500;600;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/staff.css?v=4">
+<link rel="stylesheet" href="/intro.css?v=2">
 </head>
 <body>
 
-<div id="boot" class="boot" role="status">Loading your workspace…</div>
+<div class="bx-intro" id="bxIntro">
+  <div class="bx-logo" aria-hidden="true">
+    <p class="bx-word"><i style="--i:0">B</i><i style="--i:1">R</i><i class="bx-x" style="--i:2">X</i><i style="--i:3">D</i><i style="--i:4">G</i><i style="--i:5">E</i></p>
+    <p class="bx-sub">workspace</p>
+  </div>
+  <span class="bx-sr" role="status">Loading your BRXDGE workspace</span>
+  <div class="bx-msg"></div>
+</div>
+<script src="/intro.js?v=2"></script>
 
 <div id="app" hidden>
   <aside class="side" id="side" aria-label="Staff navigation">
@@ -51,6 +60,6 @@
 <div class="toast" id="toast" role="status"><span id="tmsg"></span></div>
 
 <script src="/config.js?v=2"></script>
-<script src="/staff.js?v=3"></script>
+<script src="/staff.js?v=4"></script>
 </body>
 </html>

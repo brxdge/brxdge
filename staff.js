@@ -764,13 +764,18 @@
 
   /* ---------- boot ---------- */
   (async function boot() {
+    const intro = window.BrxIntro; // the BRXDGE workspace intro (intro.js)
     try { await load(); }
-    catch (err) { $('#boot').textContent = err.message; return; }
+    catch (err) {
+      if (intro) intro.fail(err.message);
+      else document.body.insertAdjacentText('afterbegin', err.message);
+      return;
+    }
     const h = location.hash.slice(1);
     ui.page = PAGES.includes(h) ? h : 'overview';
-    $('#boot').hidden = true;
     $('#app').hidden = false;
     render();
     if (ui.page === 'inbox') markSeen();
+    if (intro) intro.done();
   })();
 })();
