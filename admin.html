@@ -67,6 +67,18 @@ a{ color:inherit; }
 .btn-danger:hover{ background:#FECACA; }
 .login-error{ color:#DC2626; font-size:13px; margin-top:10px; display:none; }
 .login-error.show{ display:block; }
+/* Portal Accounts page */
+.portal-status{ display:inline-flex; padding:3px 10px; border-radius:100px; font-size:11.5px; font-weight:700; text-transform:uppercase; letter-spacing:.03em; }
+.portal-status--pending{ background:#FEF3C7; color:#92400E; }
+.portal-status--approved, .portal-status--active{ background:#DCFCE7; color:#166534; }
+.portal-status--declined, .portal-status--off{ background:#F1F2F5; color:var(--muted); }
+.portal-links{ display:flex; flex-wrap:wrap; gap:8px 18px; font-size:13px; color:var(--muted); margin:-12px 0 22px; }
+.portal-links code{ background:var(--border); padding:2px 7px; border-radius:6px; color:var(--text); }
+.portal-reports{ display:grid; gap:8px; max-height:220px; overflow:auto; border:1.5px solid var(--border); border-radius:10px; padding:10px 12px; }
+.portal-reports label{ display:flex; gap:10px; align-items:center; font-size:14px; color:var(--text); font-weight:500; margin:0; }
+.portal-temp{ background:#F1F2F5; border-radius:10px; padding:14px; font-size:14px; margin-top:6px; }
+.portal-temp code{ font-size:18px; font-weight:700; letter-spacing:.04em; }
+.portal-select{ padding:7px 9px; border:1.5px solid var(--border); border-radius:8px; font-size:13px; max-width:190px; background:#fff; }
 
 /* ---------- DASHBOARD SHELL ---------- */
 #dashboard{ display:none; min-height:100vh; }
@@ -559,6 +571,11 @@ a{ color:inherit; }
         Contact Responses
         <span class="nav-badge" id="messagesBadge" style="display:none;">0</span>
       </button>
+      <button class="nav-item" data-page="portal">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none"><rect x="4" y="10" width="16" height="11" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M8 10V7a4 4 0 0 1 8 0v3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        Portal Accounts
+        <span class="nav-badge" id="portalBadge" style="display:none;">0</span>
+      </button>
       <button class="nav-item" data-page="profile">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="8" r="3.5" stroke="currentColor" stroke-width="1.8"/><path d="M5 20c0-3.9 3.1-7 7-7s7 3.1 7 7" stroke="currentColor" stroke-width="1.8"/></svg>
         Admin Profile
@@ -581,6 +598,7 @@ a{ color:inherit; }
     <div id="page-blog" class="page" style="display:none;"></div>
     <div id="page-reports" class="page" style="display:none;"></div>
     <div id="page-messages" class="page" style="display:none;"></div>
+    <div id="page-portal" class="page" style="display:none;"></div>
     <div id="page-profile" class="page" style="display:none;"></div>
   </main>
 </div>
@@ -606,6 +624,9 @@ a{ color:inherit; }
 <div class="modal-overlay" id="reportModalOverlay">
   <div class="modal" id="reportModal" style="max-width:680px;"></div>
 </div>
+<div class="modal-overlay" id="portalModalOverlay">
+  <div class="modal" id="portalModal" style="max-width:560px;"></div>
+</div>
 <div class="modal-overlay" id="messageModalOverlay">
   <div class="modal" id="messageModal"></div>
 </div>
@@ -621,6 +642,6 @@ a{ color:inherit; }
      changes, same convention already used for these on index.html/
      talent.html. -->
 <script src="talent-wizard.js?v=4"></script>
-<script src="admin.js?v=17"></script>
+<script src="admin.js?v=18"></script>
 </body>
 </html>

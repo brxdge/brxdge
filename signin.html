@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en" class="dark-mode">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sign in | BRXDGE</title>
+<meta name="description" content="Sign in to BRXDGE as talent, a brand partner or staff, or create a talent account.">
+<!-- Unlisted for now: not linked from the main site yet, so keep it out of
+     search results until it is. -->
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#0B0B0B">
+<link rel="icon" type="image/x-icon" href="/favicon.ico">
+<link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png">
+<script>
+  // Same "apply before first paint" theme pattern + key as the main site.
+  (function () {
+    try { if (localStorage.getItem('brxdge-theme') === 'light') document.documentElement.classList.remove('dark-mode'); } catch (e) {}
+  })();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/portal.css?v=1">
+</head>
+<body>
+<div class="auth">
+  <aside class="art" aria-hidden="true">
+    <a class="mark" href="/home"><svg viewBox="0 0 100 100"><path d="M8 64 Q50 28 92 64" fill="none" stroke="#E6E6E6" stroke-width="8" stroke-linecap="round"/><circle cx="8" cy="67" r="6.5" fill="#E6E6E6"/><circle cx="92" cy="67" r="6.5" fill="#E6E6E6"/></svg><b>BRX<span>DGE</span></b></a>
+    <div class="copy">
+      <h1 class="disp" id="artTitle">Bridging talent<br><span>and opportunity.</span></h1>
+      <p id="artText">One place for BRXDGE talent, brand partners and the team behind them.</p>
+    </div>
+    <svg class="bridge" viewBox="0 0 640 300" preserveAspectRatio="xMidYMax slice">
+      <defs>
+        <linearGradient id="cab" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8a8a8a"/><stop offset=".5" stop-color="#F4F4F4"/><stop offset="1" stop-color="#8a8a8a"/></linearGradient>
+        <linearGradient id="wat" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1e1e1e"/><stop offset="1" stop-color="#0B0B0B"/></linearGradient>
+      </defs>
+      <circle cx="500" cy="70" r="40" fill="#1c1c1c"/><circle cx="500" cy="70" r="26" fill="#232323"/>
+      <path d="M-20 170 Q320 90 660 170" fill="none" stroke="#262626" stroke-width="2"/>
+      <rect x="0" y="206" width="640" height="94" fill="url(#wat)"/>
+      <g fill="#cfcfcf" opacity=".5"><rect x="60" y="214" width="18" height="2"/><rect x="150" y="222" width="34" height="2"/><rect x="290" y="226" width="60" height="2"/><rect x="420" y="220" width="30" height="2"/><rect x="520" y="230" width="44" height="2"/></g>
+      <rect x="92" y="56" width="16" height="154" rx="2" fill="#3a3a3a"/><rect x="92" y="56" width="5" height="154" fill="#5a5a5a"/>
+      <rect x="532" y="56" width="16" height="154" rx="2" fill="#3a3a3a"/><rect x="532" y="56" width="5" height="154" fill="#5a5a5a"/>
+      <g stroke="#6a6a6a" stroke-width="1.4"><line x1="150" y1="113" x2="150" y2="198"/><line x1="200" y1="143" x2="200" y2="198"/><line x1="250" y1="163" x2="250" y2="198"/><line x1="300" y1="172" x2="300" y2="198"/><line x1="340" y1="172" x2="340" y2="198"/><line x1="390" y1="163" x2="390" y2="198"/><line x1="440" y1="143" x2="440" y2="198"/><line x1="490" y1="113" x2="490" y2="198"/></g>
+      <path d="M100 60 Q320 290 540 60" fill="none" stroke="url(#cab)" stroke-width="5" stroke-linecap="round"/>
+      <path d="M100 60 Q40 140 0 198 M540 60 Q600 140 640 198" fill="none" stroke="#8a8a8a" stroke-width="3"/>
+      <rect x="0" y="196" width="640" height="10" fill="#2e2e2e"/><rect x="0" y="196" width="640" height="2" fill="#6a6a6a"/>
+      <g fill="#F4F4F4"><circle class="lt" cx="150" cy="200" r="2.6"/><circle class="lt" cx="200" cy="200" r="2.6"/><circle class="lt" cx="250" cy="200" r="2.6"/><circle class="lt" cx="300" cy="200" r="2.6"/><circle class="lt" cx="340" cy="200" r="2.6"/><circle class="lt" cx="390" cy="200" r="2.6"/><circle class="lt" cx="440" cy="200" r="2.6"/><circle class="lt" cx="490" cy="200" r="2.6"/></g>
+    </svg>
+  </aside>
+
+  <main class="side">
+    <div class="top">
+      <a class="mark" href="/home" aria-label="BRXDGE home"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M8 64 Q50 28 92 64" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round"/><circle cx="8" cy="67" r="6.5" fill="currentColor"/><circle cx="92" cy="67" r="6.5" fill="currentColor"/></svg><b>BRX<span>DGE</span></b></a>
+      <a href="/home">Back to brxdge.ca</a>
+    </div>
+    <div class="formwrap" id="view" aria-live="polite"></div>
+    <p class="foot"><a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></p>
+  </main>
+</div>
+
+<script src="/config.js?v=2"></script>
+<script src="/signin.js?v=1"></script>
+</body>
+</html>

@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en" class="dark-mode">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Your account | BRXDGE</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#0B0B0B">
+<link rel="icon" type="image/x-icon" href="/favicon.ico">
+<link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png">
+<script>
+  (function () {
+    try { if (localStorage.getItem('brxdge-theme') === 'light') document.documentElement.classList.remove('dark-mode'); } catch (e) {}
+  })();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/portal.css?v=1">
+</head>
+<body>
+<header class="bar">
+  <div class="in">
+    <a class="mark" href="/home" aria-label="BRXDGE home"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M8 64 Q50 28 92 64" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round"/><circle cx="8" cy="67" r="6.5" fill="currentColor"/><circle cx="92" cy="67" r="6.5" fill="currentColor"/></svg><b>BRX<span>DGE</span></b></a>
+    <div class="who" id="who"></div>
+  </div>
+</header>
+<main class="wrapc" id="main"><div class="loading">Loading your account…</div></main>
+<p class="foot"><a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></p>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="/config.js?v=2"></script>
+<script src="/account.js?v=1"></script>
+</body>
+</html>

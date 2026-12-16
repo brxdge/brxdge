@@ -343,6 +343,72 @@ if (reportsNeedingBackfill.length) {
   });
 }
 
+// --- SIGN-IN PORTALS (talent sign-up/sign-in, brand sign-in) ---
+// Staff keep using the `managers` table above. These are the two OUTSIDE
+// audiences, kept in their own tables on purpose so a talent or brand
+// login can never be mistaken for an admin one.
+//
+// talent_accounts: anyone can sign up from /signup. A new account starts
+// as 'pending' until a staff member approves it in admin (Portal Accounts)
+// and, optionally, links it to the talent's public roster profile
+// (talent_id → talents.id). 'declined' keeps the record so the same email
+// can't just sign up again unnoticed.
+//
+// brand_accounts: created by staff only (no public brand sign-up). reportIds
+// is a JSON array of campaign_reports.id values this brand may open.
+//
+// portal_sessions: persisted (unlike the in-memory admin sessions), so a
+// redeploy doesn't sign every talent and brand out. Only a SHA-256 hash of
+// each token is stored, never the token itself.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS talent_accounts (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    email         TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    passwordHash  TEXT NOT NULL,
+    name          TEXT NOT NULL,
+    platform      TEXT NOT NULL DEFAULT '',
+    handle        TEXT NOT NULL DEFAULT '',
+    niche         TEXT NOT NULL DEFAULT '',
+    status        TEXT NOT NULL DEFAULT 'pending',
+    -- Plain TEXT, deliberately NOT a foreign key: POST /api/roster saves by
+    -- deleting and re-inserting every talent, so ON DELETE SET NULL would
+    -- silently unlink every account on each roster save. A stale id (the
+    -- talent was really removed) just reads as "not linked".
+    talent_id     TEXT,
+    createdAt     TEXT NOT NULL,
+    lastLoginAt   TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS brand_accounts (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    email         TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    passwordHash  TEXT NOT NULL,
+    contactName   TEXT NOT NULL DEFAULT '',
+    brandName     TEXT NOT NULL,
+    reportIds     TEXT NOT NULL DEFAULT '[]',
+    active        INTEGER NOT NULL DEFAULT 1,
+    createdAt     TEXT NOT NULL,
+    lastLoginAt   TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS portal_sessions (
+    tokenHash   TEXT PRIMARY KEY,
+    kind        TEXT NOT NULL,
+    accountId   INTEGER NOT NULL,
+    expiresAt   INTEGER NOT NULL,
+    createdAt   TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS password_resets (
+    tokenHash   TEXT PRIMARY KEY,
+    kind        TEXT NOT NULL,
+    accountId   INTEGER NOT NULL,
+    expiresAt   INTEGER NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_portal_sessions_account ON portal_sessions(kind, accountId);
+`);
+
 // A small helper matching the shape better-sqlite3's db.transaction() gave
 // us, since node:sqlite's DatabaseSync doesn't have that convenience
 // built in — this just wraps a function in BEGIN/COMMIT/ROLLBACK.
