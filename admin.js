@@ -20,6 +20,9 @@ let brandsData = [];
 let blogData = [];
 let campaignsData = [];
 let reportsData = [];
+// Portal Accounts page: talent sign-ups + brand logins (see talent-backend/portal.js)
+let portalData = { talents: [], brands: [], reports: [], roster: [] };
+let portalFilter = 'pending';
 
 try { token = sessionStorage.getItem(TOKEN_KEY); } catch(e) {}
 
@@ -107,7 +110,7 @@ async function enterDashboard(){
   document.getElementById('loginScreen').style.display = 'none';
   document.getElementById('dashboard').classList.add('show');
   document.getElementById('whoamiName').textContent = me.username;
-  await Promise.all([loadRoster(), loadManagers(), loadBrands(), loadMessages(), loadBlog(), loadCampaigns(), loadReports()]);
+  await Promise.all([loadRoster(), loadManagers(), loadBrands(), loadMessages(), loadBlog(), loadCampaigns(), loadReports(), loadPortal()]);
   renderTalentPage();
   renderManagersPage();
   renderBrandsPage();
@@ -116,6 +119,7 @@ async function enterDashboard(){
   renderCampaignsPage();
   renderBlogPage();
   renderReportsPage();
+  renderPortalPage();
 }
 
 /* ---------------- NAVIGATION ---------------- */
@@ -2070,6 +2074,258 @@ async function renderProfilePage(){
       showToast('Admin account created');
       renderProfilePage();
     } catch(err){ showToast(err.message); }
+  });
+}
+
+/* ============================================================
+   PAGE: PORTAL ACCOUNTS
+   Talent who signed up at /signup (approve, decline, link to their
+   roster media kit) and the email + password logins brands use at
+   /signin/brand to open their Brand Reports. API: talent-backend/portal.js
+   ============================================================ */
+async function loadPortal(){
+  // Caught locally, like loadBrands(): if the backend hasn't been
+  // redeployed with portal.js yet, the rest of the dashboard still loads.
+  try { portalData = await api('/api/admin/portal-accounts'); }
+  catch(err){ portalData = { talents: [], brands: [], reports: [], roster: [] }; }
+}
+
+function updatePortalBadge(){
+  const n = portalData.talents.filter(t => t.status === 'pending').length;
+  const badge = document.getElementById('portalBadge');
+  badge.style.display = n ? 'inline-block' : 'none';
+  badge.textContent = n;
+}
+
+function portalDate(iso){
+  if(!iso) return '—';
+  const d = new Date(iso);
+  return isNaN(d) ? '—' : d.toLocaleDateString();
+}
+
+function renderPortalPage(){
+  const P = portalData;
+  updatePortalBadge();
+  const counts = { all: P.talents.length, pending: 0, approved: 0, declined: 0 };
+  P.talents.forEach(t => { counts[t.status] = (counts[t.status] || 0) + 1; });
+  const shown = P.talents.filter(t => portalFilter === 'all' || t.status === portalFilter);
+  const rosterOptions = (selected) => `<option value="">Not linked</option>` + P.roster.map(r =>
+    `<option value="${escapeHtml(r.id)}"${r.id === selected ? ' selected' : ''}>${escapeHtml(r.name)}</option>`).join('');
+  const chips = [['pending', 'Waiting'], ['approved', 'Approved'], ['declined', 'Declined'], ['all', 'All']].map(([k, l]) =>
+    `<button type="button" class="chip${portalFilter === k ? ' active' : ''}" data-portal-filter="${k}" aria-pressed="${portalFilter === k}">${l} <span class="chip-count">${counts[k] || 0}</span></button>`).join('');
+
+  const talentRows = shown.length ? shown.map(t => `
+    <tr>
+      <td><b>${escapeHtml(t.name)}</b><br><span style="color:var(--muted)">${escapeHtml(t.handle)}</span></td>
+      <td>${escapeHtml(t.email)}</td>
+      <td>${escapeHtml(t.platform) || '—'}${t.niche ? `<br><span style="color:var(--muted)">${escapeHtml(t.niche)}</span>` : ''}</td>
+      <td style="white-space:nowrap;">${portalDate(t.createdAt)}</td>
+      <td><span class="portal-status portal-status--${escapeHtml(t.status)}">${escapeHtml(t.status)}</span></td>
+      <td><select class="portal-select" data-talent-link="${t.id}" aria-label="Roster profile for ${escapeHtml(t.name)}">${rosterOptions(t.talent_id)}</select></td>
+      <td class="table-actions">
+        ${t.status !== 'approved' ? `<button class="btn btn-primary btn-sm" style="width:auto" data-talent-status="approved" data-id="${t.id}">Approve</button>` : ''}
+        ${t.status === 'pending' ? `<button class="btn btn-ghost btn-sm" data-talent-status="declined" data-id="${t.id}">Decline</button>` : ''}
+        ${t.status !== 'pending' ? `<button class="btn btn-ghost btn-sm" data-talent-status="pending" data-id="${t.id}">Move to waiting</button>` : ''}
+        <button class="btn btn-danger btn-sm" data-talent-delete="${t.id}">Delete</button>
+      </td>
+    </tr>`).join('')
+    : `<tr><td colspan="7" style="color:var(--muted); padding:16px 0;">${P.talents.length ? 'No accounts in this view.' : 'No talent has signed up yet. Share brxdge.ca/signup to start.'}</td></tr>`;
+
+  const brandRows = P.brands.length ? P.brands.map(b => `
+    <tr>
+      <td><b>${escapeHtml(b.brandName)}</b></td>
+      <td>${escapeHtml(b.contactName) || '—'}</td>
+      <td>${escapeHtml(b.email)}</td>
+      <td>${b.reportIds.length ? b.reportIds.map(id => { const r = P.reports.find(x => x.id === id); return r ? escapeHtml(r.title || r.brandName) : ''; }).filter(Boolean).join(', ') : '<span style="color:var(--muted)">None yet</span>'}</td>
+      <td style="white-space:nowrap;">${portalDate(b.lastLoginAt)}</td>
+      <td><span class="portal-status portal-status--${b.active ? 'active' : 'off'}">${b.active ? 'Active' : 'Off'}</span></td>
+      <td class="table-actions">
+        <button class="btn btn-ghost btn-sm" data-brand-edit="${b.id}">Edit</button>
+        <button class="btn btn-ghost btn-sm" data-brand-reset="${b.id}">New password</button>
+        <button class="btn btn-ghost btn-sm" data-brand-toggle="${b.id}">${b.active ? 'Turn off' : 'Turn on'}</button>
+        <button class="btn btn-danger btn-sm" data-brand-delete="${b.id}">Delete</button>
+      </td>
+    </tr>`).join('')
+    : `<tr><td colspan="7" style="color:var(--muted); padding:16px 0;">No brand logins yet. Add one to let a brand open its reports with an email and password.</td></tr>`;
+
+  const page = document.getElementById('page-portal');
+  page.innerHTML = `
+    <h1 class="page-title">Portal Accounts</h1>
+    <p class="page-sub">Talent who signed up on the site, and the logins brands use to open their reports.</p>
+    <div class="portal-links"><span><code>/signup</code> talent sign-up</span><span><code>/signin/talent</code></span><span><code>/signin/brand</code></span><span><code>/signin/staff</code></span></div>
+
+    <div class="panel">
+      <div class="panel-head"><div><h2>Talent sign-ups</h2><p>${counts.pending} waiting for review. Approving emails the talent (once email sending is set up). Link an account to its roster profile to show their media kit in their account.</p></div></div>
+      <div class="msg-type-filter" role="group" aria-label="Filter talent accounts">${chips}</div>
+      <div class="table-scroll">
+      <table class="data-table">
+        <thead><tr><th>Talent</th><th>Email</th><th>Platform</th><th>Signed up</th><th>Status</th><th>Roster profile</th><th></th></tr></thead>
+        <tbody>${talentRows}</tbody>
+      </table>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-top:22px;">
+      <div class="panel-head">
+        <div><h2>Brand logins</h2><p>Each login opens only the reports you pick, without the passcode.</p></div>
+        <button class="btn btn-primary" style="width:auto;" data-brand-add>+ Add brand login</button>
+      </div>
+      <div class="table-scroll">
+      <table class="data-table">
+        <thead><tr><th>Brand</th><th>Contact</th><th>Email</th><th>Reports</th><th>Last sign-in</th><th>Status</th><th></th></tr></thead>
+        <tbody>${brandRows}</tbody>
+      </table>
+      </div>
+    </div>
+  `;
+}
+
+// One delegated listener for the whole page (it re-renders often).
+document.getElementById('page-portal').addEventListener('click', async (e) => {
+  const el = e.target.closest('button');
+  if(!el) return;
+  const d = el.dataset;
+  try {
+    if(d.portalFilter){ portalFilter = d.portalFilter; renderPortalPage(); return; }
+    if(d.talentStatus){
+      el.disabled = true;
+      await api('/api/admin/talent-accounts/' + d.id, { method: 'POST', body: JSON.stringify({ status: d.talentStatus }) });
+      showToast(d.talentStatus === 'approved' ? 'Talent approved' : d.talentStatus === 'declined' ? 'Talent declined' : 'Moved to waiting');
+    } else if(d.talentDelete){
+      const t = portalData.talents.find(x => String(x.id) === d.talentDelete);
+      if(!confirm(`Delete ${t ? t.name : 'this'}'s talent account? They won't be able to sign in. This can't be undone.`)) return;
+      await api('/api/admin/talent-accounts/' + d.talentDelete, { method: 'DELETE' });
+      showToast('Talent account deleted');
+    } else if(d.brandAdd !== undefined){
+      openBrandLoginModal(null); return;
+    } else if(d.brandEdit){
+      openBrandLoginModal(portalData.brands.find(b => String(b.id) === d.brandEdit)); return;
+    } else if(d.brandReset){
+      const b = portalData.brands.find(x => String(x.id) === d.brandReset);
+      if(!confirm(`Make a new password for ${b.brandName}? Their current password stops working and they're signed out.`)) return;
+      const r = await api('/api/admin/brand-accounts/' + b.id, { method: 'POST', body: JSON.stringify({ resetPassword: true }) });
+      showBrandPassword(b, r.password, 'New password');
+    } else if(d.brandToggle){
+      const b = portalData.brands.find(x => String(x.id) === d.brandToggle);
+      await api('/api/admin/brand-accounts/' + b.id, { method: 'POST', body: JSON.stringify({ active: !b.active }) });
+      showToast(b.active ? 'Brand login turned off' : 'Brand login turned on');
+    } else if(d.brandDelete){
+      const b = portalData.brands.find(x => String(x.id) === d.brandDelete);
+      if(!confirm(`Delete the ${b.brandName} login (${b.email})? This can't be undone.`)) return;
+      await api('/api/admin/brand-accounts/' + b.id, { method: 'DELETE' });
+      showToast('Brand login deleted');
+    } else return;
+    await loadPortal();
+    renderPortalPage();
+  } catch(err){
+    showToast(err.message);
+    el.disabled = false;
+  }
+});
+
+document.getElementById('page-portal').addEventListener('change', async (e) => {
+  const sel = e.target.closest('[data-talent-link]');
+  if(!sel) return;
+  try {
+    await api('/api/admin/talent-accounts/' + sel.dataset.talentLink, { method: 'POST', body: JSON.stringify({ talent_id: sel.value || null }) });
+    showToast(sel.value ? 'Linked to roster profile' : 'Unlinked');
+    await loadPortal();
+  } catch(err){ showToast(err.message); }
+});
+
+function closePortalModal(){ document.getElementById('portalModalOverlay').classList.remove('show'); }
+
+function openBrandLoginModal(existing){
+  const reports = portalData.reports;
+  const picked = new Set(existing ? existing.reportIds : []);
+  document.getElementById('portalModal').innerHTML = `
+    <button class="modal-close" data-close>&times;</button>
+    <h3>${existing ? 'Edit brand login' : 'Add brand login'}</h3>
+    <p class="sub">${existing ? 'Change who this login belongs to and which reports it opens.' : 'A temporary password is made for you. Send it to the brand with the sign-in link.'}</p>
+    <form id="brandLoginForm">
+      <div class="field-row">
+        <div class="field"><label for="blBrand">Brand name</label><input type="text" id="blBrand" required value="${escapeHtml(existing ? existing.brandName : '')}"></div>
+        <div class="field"><label for="blContact">Contact name</label><input type="text" id="blContact" value="${escapeHtml(existing ? existing.contactName : '')}"></div>
+      </div>
+      <div class="field"><label for="blEmail">Email they sign in with</label><input type="email" id="blEmail" required value="${escapeHtml(existing ? existing.email : '')}"></div>
+      <div class="field">
+        <label>Reports this login can open</label>
+        ${reports.length ? `<div class="portal-reports">${reports.map(r => `<label><input type="checkbox" value="${escapeHtml(r.id)}"${picked.has(r.id) ? ' checked' : ''}> ${escapeHtml(r.title || r.brandName)} <span style="color:var(--muted)">· ${escapeHtml(r.brandName)}</span></label>`).join('')}</div>`
+          : `<p class="field-hint">No Brand Reports yet. Create one under Brand Reports, then come back to add it.</p>`}
+      </div>
+      <p class="login-error" id="blError"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+        <button type="submit" class="btn btn-primary" style="width:auto;">${existing ? 'Save' : 'Create login'}</button>
+      </div>
+    </form>
+  `;
+  const overlay = document.getElementById('portalModalOverlay');
+  overlay.classList.add('show');
+  overlay.querySelectorAll('[data-close]').forEach(el => el.addEventListener('click', closePortalModal));
+  // When adding, tick the reports for a brand with the same name as you type.
+  if(!existing){
+    document.getElementById('blBrand').addEventListener('input', (e) => {
+      const name = e.target.value.trim().toLowerCase();
+      overlay.querySelectorAll('.portal-reports input').forEach(cb => {
+        const r = reports.find(x => x.id === cb.value);
+        if(r && !cb.dataset.touched) cb.checked = !!name && r.brandName.trim().toLowerCase() === name;
+      });
+    });
+    overlay.querySelectorAll('.portal-reports input').forEach(cb => cb.addEventListener('change', () => { cb.dataset.touched = '1'; }));
+  }
+  document.getElementById('brandLoginForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = document.getElementById('blError');
+    errEl.classList.remove('show');
+    const body = {
+      brandName: document.getElementById('blBrand').value.trim(),
+      contactName: document.getElementById('blContact').value.trim(),
+      email: document.getElementById('blEmail').value.trim(),
+      reportIds: [...overlay.querySelectorAll('.portal-reports input:checked')].map(cb => cb.value),
+    };
+    const btn = e.target.querySelector('[type=submit]');
+    btn.disabled = true;
+    try {
+      const r = await api(existing ? '/api/admin/brand-accounts/' + existing.id : '/api/admin/brand-accounts', { method: 'POST', body: JSON.stringify(body) });
+      await loadPortal();
+      renderPortalPage();
+      if(existing){ closePortalModal(); showToast('Brand login saved'); }
+      else showBrandPassword(body, r.password, 'Login created');
+    } catch(err){
+      errEl.textContent = err.message;
+      errEl.classList.add('show');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+
+// Shown once, right after creating a login or making a new password —
+// the server only stores a hash, so this is the only time it's readable.
+function showBrandPassword(b, password, title){
+  const url = `${location.origin}/signin/brand`;
+  const message = `Your BRXDGE brand login\n\nSign in: ${url}\nEmail: ${b.email}\nPassword: ${password}\n\nYou can change the password after signing in.`;
+  document.getElementById('portalModal').innerHTML = `
+    <button class="modal-close" data-close>&times;</button>
+    <h3>${escapeHtml(title)}</h3>
+    <p class="sub">Send these to ${escapeHtml(b.contactName || b.brandName)}. The password is shown only this once.</p>
+    <div class="portal-temp">
+      <div>Sign in at <b>${escapeHtml(url)}</b></div>
+      <div style="margin-top:6px;">Email <b>${escapeHtml(b.email)}</b></div>
+      <div style="margin-top:6px;">Password <code>${escapeHtml(password)}</code></div>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-ghost" id="copyBrandLogin">Copy message</button>
+      <button type="button" class="btn btn-primary" style="width:auto;" data-close>Done</button>
+    </div>
+  `;
+  const overlay = document.getElementById('portalModalOverlay');
+  overlay.classList.add('show');
+  overlay.querySelectorAll('[data-close]').forEach(el => el.addEventListener('click', closePortalModal));
+  document.getElementById('copyBrandLogin').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(message); showToast('Copied'); }
+    catch(err){ showToast('Copy blocked. Select the details and copy them by hand.'); }
   });
 }
 

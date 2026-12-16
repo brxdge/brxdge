@@ -135,6 +135,28 @@ app.post('/api/logout', (req, res) => {
   res.json({ ok: true });
 });
 
+// --- SIGN-IN PORTALS (talent sign-up/sign-in, brand sign-in) ---
+// All the routes live in portal.js. Emails go out through the same Resend
+// setup as the contact form. With no `to`, a message goes to EMAIL_TO (the
+// staff inbox). While Resend is still on the shared onboarding sender, it
+// can only deliver to the address the Resend account was signed up with,
+// so emails to talents/brands (approvals, password resets) only start
+// arriving once a domain is verified in Resend. Until then they're logged.
+async function sendPortalEmail({ to, subject, text }) {
+  const recipient = to || EMAIL_TO;
+  if (!RESEND_API_KEY || !recipient) throw new Error('Email is not configured (RESEND_API_KEY / EMAIL_TO)');
+  const res = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from: RESEND_FROM, to: recipient, subject, text }),
+  });
+  if (!res.ok) {
+    const body = await res.text().catch(() => '');
+    throw new Error(`Resend API responded ${res.status}: ${body}`);
+  }
+}
+require('./portal')(app, { db, requireAuth, sendEmail: RESEND_API_KEY ? sendPortalEmail : null });
+
 // --- ROUTES ---
 
 // --- PER-TALENT OPEN GRAPH TAGS (individual media kit share previews) ---
@@ -262,6 +284,24 @@ app.get('/terms', (req, res) => {
 app.get('/privacy', (req, res) => {
   res.set('Cache-Control', 'no-cache');
   res.sendFile(PRIVACY_HTML_PATH);
+});
+
+// Sign-in portals: one page (signin.html) for every sign-in/sign-up form,
+// which picks the right form from the path, and one (account.html) for
+// what a signed-in talent or brand sees. See portal.js for the API side.
+const SIGNIN_HTML_PATH = path.join(__dirname, '..', 'signin.html');
+const ACCOUNT_HTML_PATH = path.join(__dirname, '..', 'account.html');
+const sendSignin = (req, res) => { res.set('Cache-Control', 'no-cache'); res.sendFile(SIGNIN_HTML_PATH); };
+app.get('/signin', sendSignin);
+app.get('/signup', sendSignin);
+app.get('/reset-password', sendSignin);
+app.get('/signin/:kind', (req, res, next) => {
+  if (!['talent', 'brand', 'staff'].includes(req.params.kind)) return next();
+  sendSignin(req, res);
+});
+app.get('/account', (req, res) => {
+  res.set('Cache-Control', 'no-cache');
+  res.sendFile(ACCOUNT_HTML_PATH);
 });
 
 // Anything that already linked to the old *.html forms (an old bookmark, a
