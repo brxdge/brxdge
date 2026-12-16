@@ -33,8 +33,6 @@ svg.i{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .nav button.on:before{content:"";position:absolute;left:-14px;top:10px;bottom:10px;width:3px;border-radius:0 3px 3px 0;background:#F2F2F2}
 .nav .n{margin-left:auto;font-size:12px;font-weight:700;min-width:24px;text-align:center;padding:1px 8px;border-radius:99px;background:#2c2c2c;color:#ddd}
 .nav .n.hot{background:#F2F2F2;color:#111}
-.nav a .ext{margin-left:auto;width:14px;height:14px;opacity:.5}
-.nav .grp{font-size:13px;color:#6f6f6f;padding:18px 12px 6px}
 .sfoot{margin-top:auto;padding-top:18px;display:grid;gap:10px}
 .sbox{background:#1A1A1A;border:1px solid #262626;border-radius:14px;padding:14px 16px;font-size:14px;color:#BDBDBD}
 .sbox small{display:block;color:#8a8a8a;font-size:13px;margin-bottom:4px}

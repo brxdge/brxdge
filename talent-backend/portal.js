@@ -1,12 +1,13 @@
 // portal.js — sign-up / sign-in for the two OUTSIDE audiences:
 //   • talent: open sign-up at /signup, then sign in at /signin/talent.
-//     New accounts start 'pending' until staff approve them in admin.
+//     New accounts start 'pending' until staff approve them in the Campaign Workspace.
 //   • brand:  sign in only, at /signin/brand. Staff create brand logins in
-//     the staff workspace (/staff → Brands) and choose which Brand Reports
+//     the Campaign Workspace (/staff → Brands) and choose which Brand Reports
 //     each can open.
 // Staff keep the existing managers table + POST /api/login (see index.js);
 // /signin/staff is a front door to that same endpoint, and lands on the
-// staff workspace (staff.html), which reads GET /api/staff/workspace.
+// admin site (admin.html), whose Campaign Workspace button opens staff.html,
+// which reads GET /api/staff/workspace.
 //
 // Sessions here are bearer tokens like the admin ones, but persisted in
 // portal_sessions (hashed) so a redeploy doesn't sign everyone out.
@@ -177,7 +178,7 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
       VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)
     `).run(email, bcrypt.hashSync(b.password, 12), name, platform, handle, niche, nowIso());
     const id = Number(info.lastInsertRowid);
-    notifyStaff(`New talent sign-up: ${name}`, `${name} just created a BRXDGE talent account and is waiting for review.\n\nEmail: ${email}\nPlatform: ${platform || '—'}\nHandle / link: ${handle}\nNiche: ${niche || '—'}\n\nApprove or decline it in the staff workspace under Creators and pages: ${req.protocol}://${req.get('host')}/staff`);
+    notifyStaff(`New talent sign-up: ${name}`, `${name} just created a BRXDGE talent account and is waiting for review.\n\nEmail: ${email}\nPlatform: ${platform || '—'}\nHandle / link: ${handle}\nNiche: ${niche || '—'}\n\nApprove or decline it in the Campaign Workspace under Creators and pages: ${req.protocol}://${req.get('host')}/staff`);
     res.json({ ok: true, token: startSession('talent', id), account: talentPublic(q.talentById.get(id)) });
   });
 
@@ -280,7 +281,7 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
   // ======================= ADMIN (staff only) =======================
   const tempPassword = () => crypto.randomBytes(9).toString('base64').replace(/[+/=]/g, '').slice(0, 12);
 
-  // Everything the staff workspace (staff.html) shows, in one request.
+  // Everything the Campaign Workspace (staff.html) shows, in one request.
   app.get('/api/staff/workspace', requireAuth, (req, res) => {
     const talents = db.prepare(`SELECT id, email, name, platform, handle, niche, status, talent_id, createdAt, lastLoginAt FROM talent_accounts ORDER BY id DESC`).all();
     const brands = db.prepare(`SELECT id, email, contactName, brandName, reportIds, active, createdAt, lastLoginAt FROM brand_accounts ORDER BY brandName COLLATE NOCASE`).all()

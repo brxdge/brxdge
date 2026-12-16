@@ -120,8 +120,8 @@ async function enterDashboard(){
 }
 
 /* ---------------- NAVIGATION ---------------- */
-// Each page is also reachable by hash (admin.html#reports), which is how
-// the staff workspace's "Site editor" links open a specific page.
+// Each page is also reachable by hash (admin.html#reports), so a page can
+// be bookmarked or linked to directly.
 function showPage(page){
   const btn = document.querySelector(`.nav-item[data-page="${page}"]`);
   if(!btn) return false;
@@ -142,6 +142,15 @@ document.querySelectorAll('.nav-item[data-page]').forEach(btn => {
   });
 });
 window.addEventListener('hashchange', showPageFromHash);
+
+// Campaign Workspace (staff.html) is its own app, opened in a new tab.
+// window.open() (rather than a target=_blank link) so the new tab starts
+// with a copy of this tab's sessionStorage, i.e. already signed in.
+document.getElementById('campaignWorkspaceBtn').addEventListener('click', () => {
+  const w = window.open('/staff', '_blank');
+  if(w) w.opener = null;
+  else location.assign('/staff'); // pop-up blocked: open it here instead
+});
 
 /* ---------------- DATA LOADERS ---------------- */
 async function loadRoster(){ rosterData = await api('/api/roster'); }

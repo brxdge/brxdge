@@ -156,7 +156,7 @@ async function sendPortalEmail({ to, subject, text }) {
   }
 }
 // getFullRoster / parseFollowers are function declarations further down
-// this file (hoisted), shared so the staff workspace shows the same roster
+// this file (hoisted), shared so the Campaign Workspace shows the same roster
 // and reach numbers as the rest of the site.
 require('./portal')(app, { db, requireAuth, sendEmail: RESEND_API_KEY ? sendPortalEmail : null, getFullRoster, parseFollowers });
 

@@ -1,9 +1,12 @@
 /* =========================================================
-   STAFF WORKSPACE (staff.html, served at /staff)
-   Where /signin/staff lands. Reads everything from
-   GET /api/staff/workspace (talent-backend/portal.js) and uses the
-   same admin bearer token as admin.html (sessionStorage key below),
-   so the "Site editor" links open the old dashboard already signed in.
+   CAMPAIGN WORKSPACE (staff.html, served at /staff)
+   A separate app from the admin site: the admin's "Campaign
+   Workspace" button opens it in a new tab. Reads everything from
+   GET /api/staff/workspace (talent-backend/portal.js) with the same
+   admin bearer token (sessionStorage key below; a tab opened with
+   window.open() starts with a copy of the opener's sessionStorage).
+   Without a token it sends staff to /signin/staff?next=staff, which
+   brings them back here after signing in.
    Pages: Overview, Creators and pages, Brands, Campaigns, Inbox, Team.
    ========================================================= */
 (function () {
@@ -12,7 +15,8 @@
   const SEEN_KEY = 'brxdge-staff-seen';
   let token = null;
   try { token = sessionStorage.getItem(TOKEN_KEY); } catch (e) { /* storage blocked */ }
-  if (!token) { location.replace('/signin/staff'); return; }
+  const SIGNIN = '/signin/staff?next=staff';
+  if (!token) { location.replace(SIGNIN); return; }
 
   const $ = (s, r = document) => r.querySelector(s);
   const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -27,11 +31,6 @@
     in: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
     tm: '<circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4 4-6 8-6s7.2 2 8 6"/>',
     mk: '<rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="12" cy="10" r="3"/><path d="M8 17c.6-2 2.1-3 4-3s3.4 1 4 3"/>',
-    rp: '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>',
-    bl: '<path d="M4 4h16v16H4z"/><path d="M8 9h8M8 13h8M8 17h5"/>',
-    cs: '<path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/>',
-    bm: '<rect x="2" y="7" width="6" height="10" rx="1.5"/><rect x="9" y="7" width="6" height="10" rx="1.5"/><rect x="16" y="7" width="6" height="10" rx="1.5"/>',
-    mg: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M17 8h5M19.5 5.5v5"/>',
     lk: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>',
     ext: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5"/>',
     ar: '<path d="M5 12h14M13 6l6 6-6 6"/>',
@@ -69,7 +68,7 @@
   /* ---------- api ---------- */
   function signOutLocal() {
     try { sessionStorage.removeItem(TOKEN_KEY); } catch (e) { /* ignore */ }
-    location.replace('/signin/staff');
+    location.replace(SIGNIN);
   }
   async function api(path, opts = {}) {
     const headers = { Authorization: `Bearer ${token}` };
@@ -172,7 +171,7 @@
       h += `<div class="cols">${card('Waiting for review', 'Talent who signed up on the site', waiting || empty('All caught up', 'New talent sign-ups land here first.'), D.pending.length ? lnk('creators', `View all ${D.pending.length}`) : '')}${card('Talent pipeline', 'From sign-up to a live media kit', pipe, `<span class="cnt">${plural(total, 'account')}</span>`)}</div>`;
       const recent = D.reports.slice().sort((a, b) => ts(b.updatedAt) - ts(a.updatedAt)).slice(0, 5)
         .map((r) => `<div class="row" data-page="campaigns" role="button" tabindex="0">${logo(r)}<div class="info"><b>${esc(r.title || r.brandName)}</b><small>${esc(r.brandName)} · ${plural(r.creators.length, 'creator')} · ${plural(r.postCount, 'post')}</small></div><span class="ago">${esc(ago(r.updatedAt))}</span></div>`).join('');
-      h += `<div class="cols">${card('Recent campaigns', 'Brand reports, most recently updated first', recent || empty('No campaigns yet', 'Create a brand report in the site editor.', 'cp'), D.reports.length ? lnk('campaigns') : '')}${card('Activity', 'Latest across BRXDGE', activity())}</div>`;
+      h += `<div class="cols">${card('Recent campaigns', 'Brand reports, most recently updated first', recent || empty('No campaigns yet', 'Brand reports made in the admin site show up here.', 'cp'), D.reports.length ? lnk('campaigns') : '')}${card('Activity', 'Latest across BRXDGE', activity())}</div>`;
       return h;
     },
 
@@ -222,11 +221,11 @@
           <div class="who">${logo(r)}<div><h3>${esc(r.title || r.brandName || 'Untitled report')}</h3><small>${esc(r.slug ? `${location.host}/${r.slug}-report` : '')}</small></div></div>
           <div class="nums"><div><b>${r.creators.length}</b>Creators</div><div><b>${r.postCount}</b>Posts</div><div><b>${logins}</b>Brand logins</div></div>
           ${r.creators.length ? `<div class="cast">${r.creators.slice(0, 6).map((n) => av(n, '', 's')).join('')}${more > 0 ? `<small>+${more} more</small>` : ''}</div>` : ''}
-          <div class="acts"><button class="btn dk sm" type="button" data-act="report-open" data-id="${esc(r.id)}">Open report</button><button class="btn sm" type="button" data-act="report-copy" data-id="${esc(r.id)}">Copy link</button><a class="btn sm" href="/admin.html#reports">Edit</a></div>
+          <div class="acts"><button class="btn dk sm" type="button" data-act="report-open" data-id="${esc(r.id)}">Open report</button><button class="btn sm" type="button" data-act="report-copy" data-id="${esc(r.id)}">Copy link</button></div>
         </article>`;
       }).join('');
-      return hello('Campaigns', ui.q ? `Results for “${esc(ui.q)}”` : 'Every brand report: who posted, and who can open it.', `<a class="btn dk" href="/admin.html#reports">+ New report</a>`)
-        + (list.length ? `<div class="cgrid">${cards}</div>` : `<section class="card">${empty('No campaigns here', D.reports.length ? 'No reports match your search.' : 'Create a brand report in the site editor.', 'cp')}</section>`);
+      return hello('Campaigns', ui.q ? `Results for “${esc(ui.q)}”` : 'Every brand report: who posted, and who can open it.')
+        + (list.length ? `<div class="cgrid">${cards}</div>` : `<section class="card">${empty('No campaigns here', D.reports.length ? 'No reports match your search.' : 'Brand reports made in the admin site show up here.', 'cp')}</section>`);
     },
 
     inbox() {
@@ -244,8 +243,8 @@
 
     team() {
       const list = D.team.filter((m) => matchQ(m.username));
-      const rows = list.map((m) => `<tr><td class="lead"><span class="who">${av(m.username)}<span><b>${esc(m.username)}</b>${m.username === D.me ? '<small>You</small>' : ''}</span></span></td><td data-l="Added">${esc(date(m.createdAt))}</td><td class="lead"><div class="acts">${m.username === D.me ? `<a class="btn sm" href="/admin.html#profile">Change password</a>` : `<button class="btn bad sm" type="button" data-act="team-remove" data-id="${esc(m.username)}">Remove</button>`}</div></td></tr>`).join('');
-      return hello('Team', 'Everyone who can sign in to the staff workspace and site editor.', `<button class="btn dk" type="button" data-act="team-add">+ Add teammate</button>`)
+      const rows = list.map((m) => `<tr><td class="lead"><span class="who">${av(m.username)}<span><b>${esc(m.username)}</b>${m.username === D.me ? '<small>You</small>' : ''}</span></span></td><td data-l="Added">${esc(date(m.createdAt))}</td><td class="lead"><div class="acts">${m.username === D.me ? '' : `<button class="btn bad sm" type="button" data-act="team-remove" data-id="${esc(m.username)}">Remove</button>`}</div></td></tr>`).join('');
+      return hello('Team', 'Everyone with a BRXDGE staff login.', `<button class="btn dk" type="button" data-act="team-add">+ Add teammate</button>`)
         + `<section class="card scroll">${rows ? `<table class="stack"><thead><tr><th>Username</th><th>Added</th><th><span hidden>Actions</span></th></tr></thead><tbody>${rows}</tbody></table>` : empty('Nobody here', 'No teammates match your search.', 'tm')}</section>`;
     },
 
@@ -290,15 +289,12 @@
       ['inbox', 'Inbox', 'in', D.messages.filter((m) => ts(m.receivedAt) > seenAt()).length, true],
       ['team', 'Team', 'tm'],
     ];
-    const site = [['talent', 'Media kits', 'mk'], ['reports', 'Brand reports', 'rp'], ['blog', 'Blog', 'bl'], ['campaigns', 'Case studies', 'cs'], ['brands', 'Brand marquee', 'bm'], ['managers', 'Managers page', 'mg']];
     const cur = ui.page === 'search' ? '' : ui.page;
-    $('#nav').innerHTML = items.map(([p, l, i, n, hot]) => `<button type="button" class="${cur === p ? 'on' : ''}" data-page="${p}" ${cur === p ? 'aria-current="page"' : ''}>${ico(i)}${l}${n ? `<span class="n ${hot ? 'hot' : ''}">${n}</span>` : ''}</button>`).join('')
-      + `<div class="grp">Site editor</div>`
-      + site.map(([p, l, i]) => `<a href="/admin.html#${p}">${ico(i)}${l}${ico('ext', 'i ext')}</a>`).join('');
+    $('#nav').innerHTML = items.map(([p, l, i, n, hot]) => `<button type="button" class="${cur === p ? 'on' : ''}" data-page="${p}" ${cur === p ? 'aria-current="page"' : ''}>${ico(i)}${l}${n ? `<span class="n ${hot ? 'hot' : ''}">${n}</span>` : ''}</button>`).join('');
     const weekSignups = D.talents.filter((a) => Date.now() - ts(a.createdAt) < 7 * DAY).length;
     $('#sbox').innerHTML = `<small>This week</small><b>${plural(weekSignups, 'talent sign-up')}</b> and <b>${plural(recentMessages().length, 'message')}</b>`;
     $('#me').innerHTML = `${av(D.me, '', 's')}<span>${esc(D.me)}</span>`;
-    $('#crumb').innerHTML = `Staff / <b>${TITLES[ui.page]}</b>`;
+    $('#crumb').innerHTML = `Campaign workspace / <b>${TITLES[ui.page]}</b>`;
     bell();
   }
 
@@ -318,7 +314,7 @@
     if (!ui.q.trim() && ui.page === 'search') ui.page = 'overview';
     nav();
     $('#main').innerHTML = VIEW[ui.page]();
-    document.title = `${TITLES[ui.page]} | BRXDGE Staff`;
+    document.title = `${TITLES[ui.page]} | Campaign Workspace`;
   }
 
   function go(p) {
@@ -413,7 +409,7 @@
   function passwordView(kind, name, email, password, heading) {
     const path = kind === 'brand' ? '/signin/brand' : kind === 'staff' ? '/signin/staff' : '/signin/talent';
     const label = kind === 'staff' ? 'Username' : 'Email';
-    const msg = `Hi ${firstName(name) || 'there'}, your BRXDGE ${kind === 'brand' ? 'brand' : kind === 'staff' ? 'staff' : 'talent'} login is ready.\n\nSign in: ${ORIGIN}${path}\n${label}: ${email}\nPassword: ${password}\n\n${kind === 'staff' ? 'Change your password in the site editor under Admin Profile.' : 'You can change your password after you sign in.'}`;
+    const msg = `Hi ${firstName(name) || 'there'}, your BRXDGE ${kind === 'brand' ? 'brand' : kind === 'staff' ? 'staff' : 'talent'} login is ready.\n\nSign in: ${ORIGIN}${path}\n${label}: ${email}\nPassword: ${password}\n\n${kind === 'staff' ? 'Change your password in the admin site under Admin Profile.' : 'You can change your password after you sign in.'}`;
     ui.drawer = { type: 'secret' };
     showDrawer(drawerHtml(heading, `Send these to ${esc(name)}. The password is shown only this once.`,
       `<div class="secret">Sign in at <b>${esc(ORIGIN + path)}</b><br>${label} <b>${esc(email)}</b><br>Password <code>${esc(password)}</code></div><p class="note">Copy the message below and send it however you usually reach them. If it gets lost, use New password to make another one.</p><textarea id="secretMsg" readonly hidden>${esc(msg)}</textarea>`,
@@ -425,7 +421,7 @@
     const c = byKey(key);
     if (!c) return closeDrawer();
     const a = c.acc, r = c.ros;
-    const kitLinks = `<div class="linkrow"><a href="/admin.html#talent">Edit media kit ${ico('ext')}</a>${r && !r.hidden ? `<a href="/?talent=${encodeURIComponent(r.slug)}" target="_blank" rel="noopener">View on site ${ico('ext')}</a>` : ''}</div>`;
+    const kitLinks = `<div class="linkrow">${r && !r.hidden ? `<a href="/?talent=${encodeURIComponent(r.slug)}" target="_blank" rel="noopener">View on site ${ico('ext')}</a>` : ''}</div>`;
     const socials = r && r.socials.length ? `<div class="dsec"><h4>Platforms</h4><dl class="facts">${r.socials.map((s) => `<dt>${esc(s.platform || 'Link')}</dt><dd>${safeUrl(s.url) ? `<a href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener">${esc(s.followers || 'Open profile')}</a>` : esc(s.followers || '—')}</dd>`).join('')}</dl></div>` : '';
     if (!a) {
       showDrawer(drawerHtml(esc(r.name), esc(r.niche || 'Roster profile'),
@@ -499,7 +495,7 @@
     if (id && !b) return closeDrawer();
     const picks = D.reports.length
       ? `<div class="picks">${D.reports.map((r) => `<label class="chk"><input type="checkbox" name="reportIds" value="${esc(r.id)}" ${b && b.reportIds.includes(r.id) ? 'checked' : ''}><span>${esc(r.title || 'Untitled report')}<small>${esc(r.brandName)}</small></span></label>`).join('')}</div>`
-      : `<p class="muted" style="font-size:14px">No brand reports yet. Create one in the site editor first, then tick it here.</p>`;
+      : `<p class="muted" style="font-size:14px">No brand reports yet. Make one in the admin site first, then tick it here.</p>`;
     showDrawer(drawerHtml(b ? esc(b.brandName) : 'Add a brand login', b ? esc(b.email) : 'The brand can open the reports you tick, without the passcode.',
       `<form class="form" id="brandForm" data-id="${b ? b.id : ''}" novalidate><div class="ferr" hidden></div>
         ${fl('brandName', 'Brand name', inp('brandName', 'text', b ? b.brandName : '', 'autocomplete="off"'))}
@@ -527,7 +523,7 @@
 
   /* ---- teammate ---- */
   function teamAddDrawer() {
-    showDrawer(drawerHtml('Add a teammate', 'They can sign in to this workspace and the site editor.',
+    showDrawer(drawerHtml('Add a teammate', 'They can sign in to the admin site and this workspace.',
       `<form class="form" id="teamForm" novalidate><div class="ferr" hidden></div>
         ${fl('username', 'Username', inp('username', 'text', '', 'autocomplete="off" autocapitalize="none" spellcheck="false"'))}
         ${fl('password', 'Password', inp('password', 'text', makePassword(), 'autocomplete="off" spellcheck="false"'), ' <small>at least 8 characters</small>')}
@@ -605,7 +601,7 @@
     },
     'report-open'(t) {
       const r = D.reports.find((x) => x.id === t.dataset.id);
-      if (!r || !r.slug) return toast('This report has no link yet. Open it in the site editor.', true);
+      if (!r || !r.slug) return toast('This report has no link yet. Save it in the admin site first.', true);
       try { sessionStorage.setItem(`brxdge-report-passcode:slug:${r.slug}`, r.passcode); } catch (e) { /* they'll see the passcode screen */ }
       location.assign(`/${r.slug}-report`);
     },

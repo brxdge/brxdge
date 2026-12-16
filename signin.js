@@ -8,9 +8,9 @@
      /signin/staff      → staff sign-in (existing admin accounts)
      /reset-password    → choose a new password from an emailed link
    Talent and brand sessions are stored under PORTAL_KEY and read by
-   account.js. Staff sign-in hands its token to the staff workspace
-   (/staff) under the same sessionStorage key admin.js already uses, so
-   the site editor (admin.html) opens without a second sign-in.
+   account.js. Staff sign-in stores its token under the sessionStorage
+   key admin.js already uses and opens the admin site, or the campaign
+   workspace (/staff) when it sent them here with ?next=staff.
    ========================================================= */
 (function () {
   const PORTAL_KEY = 'brxdge-portal';
@@ -158,7 +158,7 @@
         busy(form, false);
         if (!r.ok || !r.data.ok) return showError(r.data.error || 'That username and password don\'t match.');
         try { sessionStorage.setItem(ADMIN_KEY, r.data.token); } catch (err) { /* the workspace will just ask again */ }
-        location.assign('/staff');
+        location.assign(staffHome());
         return;
       }
       const email = $('#email').value.trim();
@@ -345,6 +345,9 @@
     } catch (e) { return false; }
   }
 
+  // Only these two places, never an arbitrary ?next= address.
+  const staffHome = () => (new URLSearchParams(location.search).get('next') === 'staff' ? '/staff' : '/admin.html');
+
   async function staffSignedIn() {
     let token = null;
     try { token = sessionStorage.getItem(ADMIN_KEY); } catch (e) { /* blocked */ }
@@ -365,7 +368,7 @@
       return signinView(kind);
     }
     if (path === '/signin/staff') {
-      if (await staffSignedIn()) return location.replace('/staff');
+      if (await staffSignedIn()) return location.replace(staffHome());
       return signinView('staff');
     }
     if (path === '/signup') {
