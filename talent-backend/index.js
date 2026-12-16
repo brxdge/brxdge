@@ -155,7 +155,10 @@ async function sendPortalEmail({ to, subject, text }) {
     throw new Error(`Resend API responded ${res.status}: ${body}`);
   }
 }
-require('./portal')(app, { db, requireAuth, sendEmail: RESEND_API_KEY ? sendPortalEmail : null });
+// getFullRoster / parseFollowers are function declarations further down
+// this file (hoisted), shared so the staff workspace shows the same roster
+// and reach numbers as the rest of the site.
+require('./portal')(app, { db, requireAuth, sendEmail: RESEND_API_KEY ? sendPortalEmail : null, getFullRoster, parseFollowers });
 
 // --- ROUTES ---
 
@@ -298,6 +301,10 @@ app.get('/reset-password', sendSignin);
 app.get('/signin/:kind', (req, res, next) => {
   if (!['talent', 'brand', 'staff'].includes(req.params.kind)) return next();
   sendSignin(req, res);
+});
+app.get('/staff', (req, res) => {
+  res.set('Cache-Control', 'no-cache');
+  res.sendFile(path.join(__dirname, '..', 'staff.html'));
 });
 app.get('/account', (req, res) => {
   res.set('Cache-Control', 'no-cache');

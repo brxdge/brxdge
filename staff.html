@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Staff workspace | BRXDGE</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" type="image/x-icon" href="/favicon.ico">
+<link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/staff.css?v=2">
+</head>
+<body>
+
+<div id="boot" class="boot" role="status">Loading your workspace…</div>
+
+<div id="app" hidden>
+  <aside class="side" id="side" aria-label="Staff navigation">
+    <a class="mark" href="/staff" aria-label="Staff workspace home">
+      <svg viewBox="0 0 100 100" aria-hidden="true"><path d="M8 64 Q50 28 92 64" fill="none" stroke="#E6E6E6" stroke-width="8" stroke-linecap="round"/><circle cx="8" cy="67" r="6.5" fill="#E6E6E6"/><circle cx="92" cy="67" r="6.5" fill="#E6E6E6"/></svg>
+      <b>BRX<span>DGE</span></b>
+    </a>
+    <div class="plabel"><b>Staff workspace</b><span>BRXDGE team</span></div>
+    <nav class="nav" id="nav"></nav>
+    <div class="sfoot">
+      <div class="sbox" id="sbox"></div>
+      <div class="slinks"><a href="/home">Public site</a><button type="button" data-act="signout">Sign out</button></div>
+    </div>
+  </aside>
+  <div class="scrim" id="scrim" data-act="menu"></div>
+
+  <div class="body">
+    <header class="top">
+      <button class="menu" type="button" data-act="menu" aria-label="Open menu"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+      <div class="crumb" id="crumb"></div>
+      <div class="srch"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="q" type="search" placeholder="Search creators, brands, campaigns" aria-label="Search" autocomplete="off"></div>
+      <div class="bellw">
+        <button class="bell" type="button" data-act="bell" aria-label="Notifications" aria-expanded="false"><svg class="i" viewBox="0 0 24 24"><path d="M6 17V11a6 6 0 0112 0v6l2 2H4z"/><path d="M10 21h4"/></svg><span class="dot" id="bdot" hidden></span></button>
+        <div class="bpanel" id="bpanel"></div>
+      </div>
+      <div class="me" id="me"></div>
+    </header>
+    <main id="main"></main>
+  </div>
+</div>
+
+<div class="scrim" id="dscrim" data-act="close"></div>
+<aside class="dr" id="dr" aria-hidden="true" tabindex="-1"></aside>
+<div class="toast" id="toast" role="status"><span id="tmsg"></span></div>
+
+<script src="/config.js?v=2"></script>
+<script src="/staff.js?v=2"></script>
+</body>
+</html>

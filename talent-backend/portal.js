@@ -2,9 +2,11 @@
 //   • talent: open sign-up at /signup, then sign in at /signin/talent.
 //     New accounts start 'pending' until staff approve them in admin.
 //   • brand:  sign in only, at /signin/brand. Staff create brand logins in
-//     admin (Portal Accounts) and choose which Brand Reports each can open.
+//     the staff workspace (/staff → Brands) and choose which Brand Reports
+//     each can open.
 // Staff keep the existing managers table + POST /api/login (see index.js);
-// /signin/staff is just a nicer front door to that same endpoint.
+// /signin/staff is a front door to that same endpoint, and lands on the
+// staff workspace (staff.html), which reads GET /api/staff/workspace.
 //
 // Sessions here are bearer tokens like the admin ones, but persisted in
 // portal_sessions (hashed) so a redeploy doesn't sign everyone out.
@@ -44,7 +46,7 @@ setInterval(() => {
   for (const [k, list] of hits) if (!list.some((t) => now - t < 60 * 60 * 1000)) hits.delete(k);
 }, 10 * 60 * 1000).unref();
 
-module.exports = function registerPortal(app, { db, requireAuth, sendEmail }) {
+module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getFullRoster, parseFollowers }) {
   const q = {
     talentByEmail: db.prepare(`SELECT * FROM talent_accounts WHERE email = ?`),
     talentById: db.prepare(`SELECT * FROM talent_accounts WHERE id = ?`),
@@ -175,7 +177,7 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail }) {
       VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)
     `).run(email, bcrypt.hashSync(b.password, 12), name, platform, handle, niche, nowIso());
     const id = Number(info.lastInsertRowid);
-    notifyStaff(`New talent sign-up: ${name}`, `${name} just created a BRXDGE talent account and is waiting for review.\n\nEmail: ${email}\nPlatform: ${platform || '—'}\nHandle / link: ${handle}\nNiche: ${niche || '—'}\n\nApprove or decline it in the admin dashboard under Portal Accounts.`);
+    notifyStaff(`New talent sign-up: ${name}`, `${name} just created a BRXDGE talent account and is waiting for review.\n\nEmail: ${email}\nPlatform: ${platform || '—'}\nHandle / link: ${handle}\nNiche: ${niche || '—'}\n\nApprove or decline it in the staff workspace under Creators and pages: ${req.protocol}://${req.get('host')}/staff`);
     res.json({ ok: true, token: startSession('talent', id), account: talentPublic(q.talentById.get(id)) });
   });
 
@@ -278,13 +280,62 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail }) {
   // ======================= ADMIN (staff only) =======================
   const tempPassword = () => crypto.randomBytes(9).toString('base64').replace(/[+/=]/g, '').slice(0, 12);
 
-  app.get('/api/admin/portal-accounts', requireAuth, (req, res) => {
-    const talents = db.prepare(`SELECT id, email, name, platform, handle, niche, status, talent_id, createdAt, lastLoginAt FROM talent_accounts ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END, id DESC`).all();
+  // Everything the staff workspace (staff.html) shows, in one request.
+  app.get('/api/staff/workspace', requireAuth, (req, res) => {
+    const talents = db.prepare(`SELECT id, email, name, platform, handle, niche, status, talent_id, createdAt, lastLoginAt FROM talent_accounts ORDER BY id DESC`).all();
     const brands = db.prepare(`SELECT id, email, contactName, brandName, reportIds, active, createdAt, lastLoginAt FROM brand_accounts ORDER BY brandName COLLATE NOCASE`).all()
       .map((b) => { let ids = []; try { ids = JSON.parse(b.reportIds || '[]'); } catch (e) { /* empty */ } return { ...b, reportIds: ids, active: !!b.active }; });
-    const reports = db.prepare(`SELECT id, title, brandName FROM campaign_reports ORDER BY sortOrder ASC`).all();
-    const roster = db.prepare(`SELECT id, name FROM talents ORDER BY sortOrder ASC`).all();
-    res.json({ talents, brands, reports, roster });
+    const reports = db.prepare(`SELECT id, slug, passcode, title, brandName, brandLogo, creators, createdAt, updatedAt FROM campaign_reports ORDER BY sortOrder ASC`).all()
+      .map((r) => {
+        let creators = [];
+        try { creators = JSON.parse(r.creators || '[]'); } catch (e) { /* empty */ }
+        return {
+          id: r.id, slug: r.slug, passcode: r.passcode, title: r.title, brandName: r.brandName, brandLogo: r.brandLogo,
+          creators: creators.map((c) => c.name || '').filter(Boolean),
+          postCount: creators.reduce((n, c) => n + ((c.posts || []).filter((p) => p.url).length), 0),
+          createdAt: r.createdAt, updatedAt: r.updatedAt,
+        };
+      });
+    const roster = getFullRoster().map((t) => ({
+      id: t.id, name: t.name, niche: t.niche || '', photo: t.photo || '', hidden: !!t.hidden, email: t.email || '', slug: slugify(t.name),
+      socials: (t.socials || []).map((x) => ({ platform: x.platform || '', url: x.url || '', followers: x.followers || '', count: parseFollowers(x.followers) })),
+    }));
+    const team = db.prepare(`SELECT username, createdAt FROM managers ORDER BY createdAt ASC`).all();
+    const messages = db.prepare(`SELECT id, name, email, message, talent, receivedAt FROM messages ORDER BY id DESC LIMIT 200`).all();
+    res.json({ me: req.session.username, talents, brands, reports, roster, team, messages });
+  });
+
+  // A roster profile can be linked to one talent login at most.
+  function checkRosterLink(talentId, exceptAccountId) {
+    if (!talentId) return null;
+    if (!db.prepare(`SELECT id FROM talents WHERE id = ?`).get(talentId)) return 'That roster profile no longer exists.';
+    const other = db.prepare(`SELECT name FROM talent_accounts WHERE talent_id = ? AND id != ?`).get(talentId, exceptAccountId || 0);
+    if (other) return `That media kit is already linked to ${other.name}'s login.`;
+    return null;
+  }
+
+  // Staff add a creator by hand: the login works right away (or waits for
+  // review if they choose), with a one-time password staff pass on.
+  app.post('/api/admin/talent-accounts', requireAuth, (req, res) => {
+    const b = req.body || {};
+    const name = clean(b.name, 120);
+    const email = normEmail(b.email);
+    const platform = PLATFORMS.includes(b.platform) ? b.platform : '';
+    const handle = clean(b.handle, 200);
+    const niche = clean(b.niche, 80);
+    const status = b.status === 'pending' ? 'pending' : 'approved';
+    const talentId = b.talent_id ? String(b.talent_id) : null;
+    if (!name) return res.status(400).json({ error: 'Add their name.', field: 'name' });
+    if (!EMAIL_RE.test(email)) return res.status(400).json({ error: 'That email doesn\'t look right.', field: 'email' });
+    if (q.talentByEmail.get(email)) return res.status(409).json({ error: 'There\'s already a talent login with this email.', field: 'email' });
+    const linkErr = checkRosterLink(talentId);
+    if (linkErr) return res.status(400).json({ error: linkErr, field: 'talent_id' });
+    const password = tempPassword();
+    const info = db.prepare(`
+      INSERT INTO talent_accounts (email, passwordHash, name, platform, handle, niche, status, talent_id, createdAt)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(email, bcrypt.hashSync(password, 12), name, platform, handle, niche, status, talentId, nowIso());
+    res.json({ ok: true, id: Number(info.lastInsertRowid), password });
   });
 
   app.post('/api/admin/talent-accounts/:id', requireAuth, (req, res) => {
@@ -295,17 +346,35 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail }) {
     let talentId = a.talent_id;
     if ('talent_id' in b) {
       talentId = b.talent_id ? String(b.talent_id) : null;
-      if (talentId && !db.prepare(`SELECT id FROM talents WHERE id = ?`).get(talentId)) return res.status(400).json({ error: 'That roster profile no longer exists.' });
+      const linkErr = checkRosterLink(talentId, a.id);
+      if (linkErr) return res.status(400).json({ error: linkErr, field: 'talent_id' });
     }
-    db.prepare(`UPDATE talent_accounts SET status = ?, talent_id = ? WHERE id = ?`).run(status, talentId, a.id);
+    const name = typeof b.name === 'string' ? (clean(b.name, 120) || a.name) : a.name;
+    const platform = 'platform' in b ? (PLATFORMS.includes(b.platform) ? b.platform : '') : a.platform;
+    const handle = typeof b.handle === 'string' ? clean(b.handle, 200) : a.handle;
+    const niche = typeof b.niche === 'string' ? clean(b.niche, 80) : a.niche;
+    let email = a.email;
+    if (typeof b.email === 'string' && normEmail(b.email) !== a.email) {
+      email = normEmail(b.email);
+      if (!EMAIL_RE.test(email)) return res.status(400).json({ error: 'That email doesn\'t look right.', field: 'email' });
+      if (q.talentByEmail.get(email)) return res.status(409).json({ error: 'There\'s already a talent login with this email.', field: 'email' });
+    }
+    db.prepare(`UPDATE talent_accounts SET status = ?, talent_id = ?, name = ?, email = ?, platform = ?, handle = ?, niche = ? WHERE id = ?`)
+      .run(status, talentId, name, email, platform, handle, niche, a.id);
+    let password;
+    if (b.resetPassword) {
+      password = tempPassword();
+      db.prepare(`UPDATE talent_accounts SET passwordHash = ? WHERE id = ?`).run(bcrypt.hashSync(password, 12), a.id);
+      q.deleteAccountSessions.run('talent', a.id);
+    }
     if (status !== a.status && status === 'approved' && sendEmail) {
       sendEmail({
-        to: a.email,
+        to: email,
         subject: 'You\'re in: your BRXDGE talent account is approved',
-        text: `Hi ${a.name},\n\nGood news: the BRXDGE team has approved your talent account. Sign in any time at ${req.protocol}://${req.get('host')}/signin/talent to see your account.\n\nThe BRXDGE team`,
+        text: `Hi ${name},\n\nGood news: the BRXDGE team has approved your talent account. Sign in any time at ${req.protocol}://${req.get('host')}/signin/talent to see your account.\n\nThe BRXDGE team`,
       }).catch((e) => console.error('approval email failed:', e.message));
     }
-    res.json({ ok: true });
+    res.json({ ok: true, password });
   });
 
   app.delete('/api/admin/talent-accounts/:id', requireAuth, (req, res) => {
