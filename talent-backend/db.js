@@ -349,7 +349,7 @@ if (reportsNeedingBackfill.length) {
 // login can never be mistaken for an admin one.
 //
 // talent_accounts: anyone can sign up from /signup. A new account starts
-// as 'pending' until a staff member approves it in admin (Portal Accounts)
+// as 'pending' until a staff member approves it in the Campaign Workspace (/staff, Creators and pages)
 // and, optionally, links it to the talent's public roster profile
 // (talent_id → talents.id). 'declined' keeps the record so the same email
 // can't just sign up again unnoticed.

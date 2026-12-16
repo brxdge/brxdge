@@ -177,11 +177,15 @@
   }
 
   (async () => {
+    const intro = window.BrxIntro; // the BRXDGE workspace intro (intro.js)
     try {
       const me = await api(`/api/${session.kind}/me`);
       session.kind === 'brand' ? renderBrand(me) : renderTalent(me);
+      if (intro) intro.done();
     } catch (e) {
-      if (e.message !== 'Signed out') main.innerHTML = `<div class="loading"><p>We couldn't load your account. <a href="">Try again</a></p></div>`;
+      if (e.message === 'Signed out') return;
+      main.innerHTML = `<div class="loading"><p>We couldn't load your account. <a href="">Try again</a></p></div>`;
+      if (intro) intro.fail('We couldn\'t load your account.');
     }
   })();
 })();
