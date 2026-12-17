@@ -1107,9 +1107,12 @@ function renderReportsPage(){
 async function deleteReport(index){
   const r = reportsData[index];
   if(!confirm(`Delete the "${r.title}" report? The link you shared with ${r.brandName || 'the brand'} will stop working.`)) return;
-  reportsData = reportsData.filter((_, i) => i !== index);
   try {
-    await api('/api/campaign-reports', { method: 'POST', body: JSON.stringify(reportsData) });
+    // Start from the saved list, not this page's copy, so campaigns added in
+    // the Campaign Workspace since this page loaded aren't wiped out.
+    const next = (await api('/api/campaign-reports')).filter(x => x.id !== r.id);
+    await api('/api/campaign-reports', { method: 'POST', body: JSON.stringify(next) });
+    reportsData = next;
     showToast('Report deleted');
     renderReportsPage();
   } catch(err){
@@ -1252,8 +1255,12 @@ function openReportModal(index){
           }))
           .filter(c => c.name),
       };
-      if(existing){ reportsData[index] = entry; } else { reportsData.push(entry); }
-      await api('/api/campaign-reports', { method: 'POST', body: JSON.stringify(reportsData) });
+      // Start from the saved list, not this page's copy, so campaigns added in
+      // the Campaign Workspace since this page loaded aren't wiped out.
+      const latest = await api('/api/campaign-reports');
+      const at = entry.id ? latest.findIndex(x => x.id === entry.id) : -1;
+      if(at >= 0){ latest[at] = entry; } else { latest.push(entry); }
+      await api('/api/campaign-reports', { method: 'POST', body: JSON.stringify(latest) });
       await loadReports(); // pick up the server-assigned id/shareToken for a brand-new report
       overlay.classList.remove('show');
       showToast(existing ? 'Report updated' : 'Report added — copy its link from the list');

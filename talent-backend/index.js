@@ -712,6 +712,68 @@ app.post('/api/campaign-reports', requireAuth, (req, res) => {
   }
 });
 
+// POST /api/campaign-reports/add — auth required. The Campaign Workspace's
+// "Add campaign" (staff.js). Adds ONE report instead of replacing the whole
+// list like the save above, so it can't wipe out edits made elsewhere.
+// Creators are picked from the roster by id and filled in from it, the same
+// way picking a talent in the admin site's report editor does; posts and
+// pages are added later in the admin site. brandIds: the brand logins that
+// should be able to open the new report.
+const REPORT_PROVINCES = ['Alberta', 'British Columbia', 'Manitoba', 'New Brunswick', 'Newfoundland and Labrador', 'Northwest Territories', 'Nova Scotia', 'Nunavut', 'Ontario', 'Prince Edward Island', 'Quebec', 'Saskatchewan', 'Yukon'];
+const addCampaignReport = db.transaction((r, brandIds) => {
+  db.prepare(`
+    INSERT INTO campaign_reports (
+      id, shareToken, slug, passcode, title, brandName, brandLogo, notes, creators,
+      createdAt, updatedAt, sortOrder
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sortOrder), -1) + 1 FROM campaign_reports))
+  `).run(r.id, r.shareToken, r.slug, r.passcode, r.title, r.brandName, r.brandLogo, r.notes, JSON.stringify(r.creators), r.createdAt, r.createdAt);
+  const getBrand = db.prepare(`SELECT id, reportIds FROM brand_accounts WHERE id = ?`);
+  const setBrand = db.prepare(`UPDATE brand_accounts SET reportIds = ? WHERE id = ?`);
+  brandIds.forEach((bid) => {
+    const b = getBrand.get(bid);
+    if (!b) return;
+    let ids = [];
+    try { ids = JSON.parse(b.reportIds || '[]'); } catch (err) { /* start over */ }
+    if (!ids.includes(r.id)) ids.push(r.id);
+    setBrand.run(JSON.stringify(ids), b.id);
+  });
+});
+app.post('/api/campaign-reports/add', requireAuth, (req, res) => {
+  const b = req.body || {};
+  const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+  const title = text(b.title, 160);
+  const brandName = text(b.brandName, 120);
+  if (!title) return res.status(400).json({ error: 'Add a campaign name.', field: 'title' });
+  if (!brandName) return res.status(400).json({ error: 'Add the brand.', field: 'brandName' });
+  let brandLogo = text(b.brandLogo, 1000);
+  if (brandLogo && !/^(https?:\/\/|\/)/i.test(brandLogo)) brandLogo = '';
+  if (!brandLogo) {
+    // no logo picked: reuse the one from this brand's latest report, if any
+    const prev = db.prepare(`SELECT brandLogo FROM campaign_reports WHERE lower(brandName) = lower(?) AND brandLogo IS NOT NULL AND brandLogo != '' ORDER BY updatedAt DESC LIMIT 1`).get(brandName);
+    if (prev) brandLogo = prev.brandLogo;
+  }
+  const rosterById = new Map(getFullRoster().map((t) => [String(t.id), t]));
+  const creatorIds = [...new Set((Array.isArray(b.creatorIds) ? b.creatorIds : []).map(String))];
+  const creators = creatorIds.map((id) => rosterById.get(id)).filter(Boolean).map((t) => ({
+    id: newId('creator'), type: 'creator', name: t.name || '', email: t.email || '', photo: t.photo || '',
+    followers: '', province: REPORT_PROVINCES.includes(t.location) ? t.location : '', rates: [], deliverables: [],
+    profiles: (t.socials || []).filter((s) => s.url).map((s) => ({ platform: s.platform || 'Other', url: s.url })),
+    posts: [],
+  }));
+  const brandIds = [...new Set((Array.isArray(b.brandIds) ? b.brandIds : []).map(Number).filter(Number.isInteger))];
+  const report = {
+    id: newId('report'), shareToken: newShareToken(), slug: dedupeSlug(brandName), passcode: newPasscode(),
+    title, brandName, brandLogo, notes: text(b.notes, 2000), creators, createdAt: new Date().toISOString(),
+  };
+  try {
+    addCampaignReport(report, brandIds);
+    res.json({ ok: true, id: report.id, slug: report.slug, passcode: report.passcode });
+  } catch (err) {
+    console.error('add campaign error:', err);
+    res.status(500).json({ error: 'Could not add the campaign. Try again.' });
+  }
+});
+
 // POST /api/campaign-reports/:id/regenerate-passcode — auth required.
 // Swaps in a fresh passcode for one report (e.g. it leaked, or the brand
 // contact changed) without touching anything else about it or requiring
