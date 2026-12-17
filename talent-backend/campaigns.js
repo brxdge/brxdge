@@ -20,11 +20,17 @@ const PLATFORMS = ['TikTok', 'Instagram Reels', 'Instagram Stories', 'Instagram 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_COUNT = 1000;
 
+const drive = require('./drive');
+const SUB_STATES = ['submitted', 'approved', 'changes'];
+
 module.exports = function registerCampaigns(app, { db, requireAuth }) {
   const nowIso = () => new Date().toISOString();
   const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
   const list = (raw) => { try { const v = JSON.parse(raw || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
-  const shape = (r) => r && ({ ...r, platforms: list(r.platforms), requirements: list(r.requirements), creators: list(r.creators), brandReviews: list(r.brandReviews), openToAll: !!r.openToAll });
+  const shape = (r) => r && ({
+    ...r, platforms: list(r.platforms), requirements: list(r.requirements), creators: list(r.creators), brandReviews: list(r.brandReviews),
+    openToAll: !!r.openToAll, pay: (r.payCents || 0) / 100, submissions: list(r.submissions),
+  });
   const q = {
     all: db.prepare(`SELECT * FROM workspace_campaigns ORDER BY id DESC`),
     byId: db.prepare(`SELECT * FROM workspace_campaigns WHERE id = ?`),
@@ -63,6 +69,12 @@ module.exports = function registerCampaigns(app, { db, requireAuth }) {
       if (!Number.isInteger(n) || n < 0 || n > 10000) return { error: 'Use a whole number, like 20.', field: 'deliverables' };
       f.deliverables = n;
     }
+    if (has('pay')) {
+      // dollars per approved post (CAD); stored in cents
+      const n = b.pay === '' || b.pay == null ? 0 : Number(b.pay);
+      if (!Number.isFinite(n) || n < 0 || n > 100000) return { error: 'Use an amount in dollars, like 150.', field: 'pay' };
+      f.payCents = Math.round(n * 100);
+    }
     if (has('owner')) {
       f.owner = text(b.owner, 60);
       if (f.owner && !q.manager.get(f.owner)) return { error: 'Pick someone on the team.', field: 'owner' };
@@ -90,15 +102,28 @@ module.exports = function registerCampaigns(app, { db, requireAuth }) {
     res.json(q.all.all().map(shape));
   });
 
-  app.post('/api/staff/campaigns', requireAuth, (req, res) => {
+  app.post('/api/staff/campaigns', requireAuth, async (req, res) => {
     const { f, error, field } = readFields(req.body || {}, false);
     if (error) return res.status(400).json({ error, field });
     const now = nowIso();
     const info = db.prepare(`
-      INSERT INTO workspace_campaigns (name, brandName, approver, deadline, deliverables, owner, platforms, brief, requirements, status, creators, createdBy, createdAt, updatedAt)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', '[]', ?, ?, ?)
-    `).run(f.name, f.brandName, f.approver, f.deadline, f.deliverables, f.owner, f.platforms, f.brief, f.requirements, req.session.username || '', now, now);
-    res.json({ ok: true, campaign: shape(find(info.lastInsertRowid)) });
+      INSERT INTO workspace_campaigns (name, brandName, approver, deadline, deliverables, payCents, owner, platforms, brief, requirements, status, creators, createdBy, createdAt, updatedAt)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', '[]', ?, ?, ?)
+    `).run(f.name, f.brandName, f.approver, f.deadline, f.deliverables, f.payCents, f.owner, f.platforms, f.brief, f.requirements, req.session.username || '', now, now);
+    const id = Number(info.lastInsertRowid);
+    // its Google Drive folder for submissions; if Drive is down, the
+    // campaign is still made and the folder can be made from its drawer
+    if (drive.enabled()) await drive.campaignFolder(db, id).catch((e) => console.error('campaign Drive folder failed:', e.message));
+    res.json({ ok: true, campaign: shape(find(id)) });
+  });
+
+  // Make the campaign's Drive folder (again), e.g. after Drive was down.
+  app.post('/api/staff/campaigns/:id/drive', requireAuth, async (req, res) => {
+    const c = find(req.params.id);
+    if (!c) return res.status(404).json({ error: 'That campaign no longer exists.' });
+    if (!drive.enabled()) return res.status(400).json({ error: 'Google Drive isn\'t connected yet.' });
+    try { await drive.campaignFolder(db, c.id); } catch (e) { return res.status(502).json({ error: 'Google Drive didn\'t make the folder. Try again in a minute.' }); }
+    res.json({ ok: true, campaign: shape(find(c.id)) });
   });
 
   app.post('/api/staff/campaigns/:id', requireAuth, (req, res) => {
@@ -111,7 +136,12 @@ module.exports = function registerCampaigns(app, { db, requireAuth }) {
       db.prepare(`UPDATE workspace_campaigns SET ${keys.map((k) => `${k} = ?`).join(', ')}, updatedAt = ? WHERE id = ?`)
         .run(...keys.map((k) => f[k]), nowIso(), c.id);
     }
-    res.json({ ok: true, campaign: shape(find(c.id)) });
+    const fresh = find(c.id);
+    // keep the Drive folder's name in step with the campaign's
+    if (fresh.driveFolderId && drive.campaignFolderName(fresh) !== drive.campaignFolderName(c)) {
+      drive.rename(fresh.driveFolderId, drive.campaignFolderName(fresh)).catch((e) => console.error('Drive folder rename failed:', e.message));
+    }
+    res.json({ ok: true, campaign: shape(fresh) });
   });
 
   // Deleting a campaign also takes it off every brand login that could see it.
@@ -207,5 +237,44 @@ module.exports = function registerCampaigns(app, { db, requireAuth }) {
     const creators = list(c.creators).filter((x) => x.ref !== req.params.ref);
     q.setCreators.run(JSON.stringify(creators), nowIso(), c.id);
     res.json({ ok: true });
+  });
+
+  // ---- submissions: what creators upload from their account (portal.js) ----
+  // Body: { state: 'approved' | 'changes' | 'submitted', note }. Approving
+  // counts it in the creator's approved posts (and so their earnings);
+  // taking an approval back un-counts it. Asking for changes needs a note,
+  // which the creator sees on their account page.
+  app.post('/api/staff/campaigns/:id/submissions/:sid', requireAuth, (req, res) => {
+    const c = find(req.params.id);
+    if (!c) return res.status(404).json({ error: 'That campaign no longer exists.' });
+    const subs = list(c.submissions);
+    const s = subs.find((x) => x.id === req.params.sid);
+    if (!s) return res.status(404).json({ error: 'That upload is no longer on this campaign.' });
+    if (s.state === 'replaced') return res.status(400).json({ error: 'They sent a newer version of this one. Review that one instead.' });
+    const b = req.body || {};
+    if (!SUB_STATES.includes(b.state)) return res.status(400).json({ error: 'Choose Approve or Ask for changes.' });
+    const note = text(b.note, 1000);
+    if (b.state === 'changes' && !note) return res.status(400).json({ error: 'Tell them what to change.', field: 'note' });
+    const creators = list(c.creators);
+    const x = creators.find((y) => y.ref === s.ref);
+    // one time for both, so the creator's Activity shows the review once
+    // rather than also as "your progress was updated"
+    const at = nowIso();
+    if (x && s.state !== b.state) {
+      if (b.state === 'approved') {
+        x.approved = Math.min((x.approved || 0) + 1, MAX_COUNT);
+        x.submitted = Math.max(x.submitted || 0, x.approved);
+        x.progressAt = at;
+      } else if (s.state === 'approved') {
+        x.approved = Math.max(0, (x.approved || 0) - 1);
+        x.progressAt = at;
+      }
+    }
+    s.state = b.state;
+    s.note = b.state === 'changes' ? note : '';
+    s.reviewedBy = req.session.username || '';
+    s.reviewedAt = at;
+    db.prepare(`UPDATE workspace_campaigns SET creators = ?, submissions = ?, updatedAt = ? WHERE id = ?`).run(JSON.stringify(creators), JSON.stringify(subs), nowIso(), c.id);
+    res.json({ ok: true, campaign: shape(find(c.id)) });
   });
 };
