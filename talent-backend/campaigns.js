@@ -8,6 +8,9 @@
 // (brand_accounts.campaignIds). The brand reviews it from their account page
 // (portal.js), and their answers come back here in brandReviews.
 //
+// "Open to all" (openToAll) lets every approved creator see a live
+// campaign in their account and join it themselves (portal.js).
+//
 // Creators are changed one at a time (add, update counts, remove) instead of
 // saving the whole list, so two teammates working on the same campaign
 // don't overwrite each other.
@@ -21,7 +24,7 @@ module.exports = function registerCampaigns(app, { db, requireAuth }) {
   const nowIso = () => new Date().toISOString();
   const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
   const list = (raw) => { try { const v = JSON.parse(raw || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
-  const shape = (r) => r && ({ ...r, platforms: list(r.platforms), requirements: list(r.requirements), creators: list(r.creators), brandReviews: list(r.brandReviews) });
+  const shape = (r) => r && ({ ...r, platforms: list(r.platforms), requirements: list(r.requirements), creators: list(r.creators), brandReviews: list(r.brandReviews), openToAll: !!r.openToAll });
   const q = {
     all: db.prepare(`SELECT * FROM workspace_campaigns ORDER BY id DESC`),
     byId: db.prepare(`SELECT * FROM workspace_campaigns WHERE id = ?`),
@@ -75,6 +78,7 @@ module.exports = function registerCampaigns(app, { db, requireAuth }) {
       if (!STATUSES.includes(b.status)) return { error: 'That status isn\'t one we know.' };
       f.status = b.status;
     }
+    if (partial && has('openToAll')) f.openToAll = b.openToAll ? 1 : 0;
     if (partial && has('reportId')) {
       f.reportId = b.reportId ? String(b.reportId) : null;
       if (f.reportId && !q.report.get(f.reportId)) return { error: 'That brand report no longer exists.' };

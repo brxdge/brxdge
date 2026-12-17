@@ -75,8 +75,42 @@
     });
   }
 
-  /* ---------------- TALENT ---------------- */
-  function renderTalent(a) {
+  /* ---------------- TALENT ----------------
+     A creator's account: the campaigns the BRXDGE team put them on (with a
+     "Next up" banner for the nearest deadline), campaigns open to every
+     creator that they can join, their application, details and media kit. */
+  const TST = { draft: 'Planning', active: 'Active', review: 'In review', wrapping: 'Wrapping up', completed: 'Completed' };
+  const LIVE = ['active', 'review', 'wrapping'];
+  const logoTag = (c) => `<span class="logo" aria-hidden="true">${c.brandLogo ? `<img src="${esc(c.brandLogo)}" alt="">` : esc(initials(c.brandName))}</span>`;
+  function campPlan(c, extra = '') {
+    return `${c.brief ? `<h4>Brief</h4><p class="cp-brief">${esc(c.brief)}</p>` : '<p class="empty" style="margin-top:8px">The brief is on its way.</p>'}
+      ${c.requirements.length ? `<h4>Checklist</h4><ul class="cp-check">${c.requirements.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+      ${extra}`;
+  }
+  function talentCamp(c) {
+    const [dueText, late] = due(c);
+    const meta = [c.brandName, c.platforms.join(' · ')].filter(Boolean).join(' · ');
+    return `<article class="tc" id="tc-${c.id}" tabindex="-1">
+      <div class="cp-top">${logoTag(c)}
+        <div class="cp-hd"><h3>${esc(c.name)}</h3><p class="meta">${esc(meta)}</p>${dueText ? `<p class="cp-due ${late}">${esc(dueText)}</p>` : ''}</div>
+        <span class="cp-st ${esc(c.status)}">${esc(TST[c.status] || c.status)}</span>
+      </div>
+      <p class="tc-me">Your progress: <b>${c.submitted} submitted</b> · <b>${c.approved} approved</b></p>
+      <details class="cp-more" data-brief="${c.id}"><summary>Brief and checklist</summary><div class="cp-plan">${campPlan(c, c.deliverables ? `<p class="cp-small">${plural(c.deliverables, 'deliverable')} in total${c.creatorCount > 1 ? `, across ${c.creatorCount} creators` : ''}.</p>` : '')}</div></details>
+    </article>`;
+  }
+  function openCamp(c) {
+    const [dueText, late] = due(c);
+    return `<article class="tc" id="oc-${c.id}">
+      <div class="cp-top">${logoTag(c)}
+        <div class="cp-hd"><h3>${esc(c.name)}</h3><p class="meta">${esc([c.brandName, c.platforms.join(' · ')].filter(Boolean).join(' · '))}</p>${dueText ? `<p class="cp-due ${late}">${esc(dueText)}</p>` : ''}</div>
+      </div>
+      <details class="cp-more"><summary>Brief and checklist</summary><div class="cp-plan">${campPlan(c)}</div></details>
+      <div class="cp-acts"><button class="btn sm" type="button" data-join="${c.id}">Join this campaign</button></div>
+    </article>`;
+  }
+
+  function renderTalent(a, focusId) {
     header(a.name);
     document.title = 'Your account | BRXDGE';
     const status = a.status;
@@ -87,24 +121,55 @@
       [status === 'declined' ? 'Not a fit right now' : 'Approved', status === 'approved' ? 'Welcome to the roster. Your manager will be in touch.' : status === 'declined' ? 'Thanks for applying. You are welcome to apply again as your channels grow.' : 'We email you as soon as it happens.', status === 'pending' ? '' : 'done'],
     ];
     const badge = { pending: 'Under review', approved: 'Approved', declined: 'Not approved' }[status] || status;
+    const work = a.work || { mine: [], open: [] };
+    const byDue = (x, y) => (x.deadline || '9999').localeCompare(y.deadline || '9999') || x.name.localeCompare(y.name);
+    const rank = (c) => (LIVE.includes(c.status) ? 0 : c.status === 'draft' ? 1 : 2);
+    const mine = work.mine.slice().sort((x, y) => rank(x) - rank(y) || byDue(x, y));
+    const open = work.open.slice().sort(byDue);
+    // the live campaign due soonest
+    const next = mine.filter((c) => LIVE.includes(c.status)).sort(byDue)[0];
+    let nextLine = '';
+    if (next) {
+      const [d] = due(next);
+      nextLine = `${esc(next.name)}${d ? ` · ${esc(d)}` : ''}`;
+    }
+    const application = `
+          <section class="card">
+            <h2>Application</h2>
+            <p class="sub">Where things stand.</p>
+            <ol class="steps">${steps.map(([t, s2, c], i) => `<li class="${c}"><span class="dot">${c === 'done' ? '✓' : i + 1}</span><span><b>${t}</b><small>${esc(s2)}</small></span></li>`).join('')}</ol>
+          </section>`;
+    const campaigns = `
+          <section class="card">
+            <h2>Your campaigns</h2>
+            <p class="sub">Campaigns the BRXDGE team put you on.</p>
+            ${mine.length ? `<div class="tcs">${mine.map(talentCamp).join('')}</div>` : `<p class="empty">Nothing yet. When the team puts you on a campaign, it shows up here with its brief.</p>`}
+          </section>
+          ${open.length ? `<section class="card">
+            <h2>Open campaigns</h2>
+            <p class="sub">Open to every BRXDGE creator. Join one and the team will be in touch.</p>
+            <div class="tcs">${open.map(openCamp).join('')}</div>
+          </section>` : ''}
+          ${a.campaigns.length ? `<section class="card">
+            <h2>Past brand campaigns</h2>
+            <p class="sub">Brand reports you appear in.</p>
+            <div class="list">${a.campaigns.map((c) => `<div class="it"><span><b>${esc(c.title || c.brandName)}</b><br><small>${esc(c.brandName)}</small></span><small>${esc(fmtDate(c.updatedAt))}</small></div>`).join('')}</div>
+          </section>` : ''}`;
     main.innerHTML = `
       <div class="hello">
         <h1 class="disp">${welcome ? 'You are in' : 'Hi'}, ${esc(first(a.name))}</h1>
         <p>${welcome ? 'Your account is ready and your application is with the BRXDGE team.' : 'Your BRXDGE talent account.'}</p>
         <span class="badge ${esc(status)}">${esc(badge)}</span>
       </div>
+      ${next ? `<section class="nx" aria-label="Next up">
+        <p class="nx-k">Next up</p>
+        <h2 class="disp">${esc(next.brandName)}</h2>
+        <p class="nx-l">${nextLine}</p>
+        <div class="nx-a"><button class="btn" type="button" data-read="${next.id}">Read the brief</button>${mine.length > 1 ? `<a class="nx-all" href="#yours">All your campaigns (${mine.length})</a>` : ''}</div>
+      </section>` : ''}
       <div class="grid2">
-        <div>
-          <section class="card">
-            <h2>Application</h2>
-            <p class="sub">Where things stand.</p>
-            <ol class="steps">${steps.map(([t, s, c], i) => `<li class="${c}"><span class="dot">${c === 'done' ? '✓' : i + 1}</span><span><b>${t}</b><small>${esc(s)}</small></span></li>`).join('')}</ol>
-          </section>
-          <section class="card">
-            <h2>Your campaigns</h2>
-            <p class="sub">Brand campaigns you have been part of with BRXDGE.</p>
-            ${a.campaigns.length ? `<div class="list">${a.campaigns.map((c) => `<div class="it"><span><b>${esc(c.title || c.brandName)}</b><br><small>${esc(c.brandName)}</small></span><small>${esc(fmtDate(c.updatedAt))}</small></div>`).join('')}</div>` : `<p class="empty">Nothing yet. Campaigns show up here once you post for one.</p>`}
-          </section>
+        <div id="yours">
+          ${status === 'approved' || mine.length ? campaigns + application : application + campaigns}
           <section class="card">
             <h2>Your details</h2>
             <p class="sub">Email: ${esc(a.email)}</p>
@@ -142,7 +207,25 @@
       } catch (ex) { err.textContent = ex.message; err.classList.add('on'); }
       b.disabled = false;
     });
+    // "Read the brief": open that campaign's brief and take them to it
+    main.querySelectorAll('[data-read]').forEach((btn) => btn.addEventListener('click', () => {
+      const d = main.querySelector(`details[data-brief="${btn.dataset.read}"]`);
+      if (!d) return;
+      d.open = true;
+      d.closest('.tc').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+      d.querySelector('summary').focus({ preventScroll: true });
+    }));
+    main.querySelectorAll('[data-join]').forEach((btn) => btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      try {
+        const fresh = await api(`/api/talent/campaigns/${btn.dataset.join}/join`, { method: 'POST', body: '{}' });
+        const c = fresh.work.mine.find((x) => String(x.id) === btn.dataset.join);
+        renderTalent(fresh, btn.dataset.join);
+        toast(c ? `You joined ${c.name}. The BRXDGE team will be in touch.` : 'You joined the campaign.');
+      } catch (ex) { btn.disabled = false; toast(ex.message); }
+    }));
     wirePw();
+    if (focusId) { const el = document.getElementById(`tc-${focusId}`); if (el) { el.scrollIntoView({ block: 'center' }); el.focus({ preventScroll: true }); } }
   }
 
   /* ---------------- BRAND ----------------

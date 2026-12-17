@@ -457,6 +457,12 @@ const workspaceCampaignColumns = db.prepare(`PRAGMA table_info(workspace_campaig
 if (!workspaceCampaignColumns.includes('brandReviews')) {
   db.exec(`ALTER TABLE workspace_campaigns ADD COLUMN brandReviews TEXT NOT NULL DEFAULT '[]'`);
 }
+// openToAll: every approved talent login sees the campaign while it's live
+// (not a draft, not completed) and can join it from their account; a
+// creator who joins that way is added to `creators` with a joinedAt time.
+if (!workspaceCampaignColumns.includes('openToAll')) {
+  db.exec(`ALTER TABLE workspace_campaigns ADD COLUMN openToAll INTEGER NOT NULL DEFAULT 0`);
+}
 
 // A small helper matching the shape better-sqlite3's db.transaction() gave
 // us, since node:sqlite's DatabaseSync doesn't have that convenience
