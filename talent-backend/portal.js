@@ -2,8 +2,9 @@
 //   • talent: open sign-up at /signup, then sign in at /signin/talent.
 //     New accounts start 'pending' until staff approve them in the Campaign Workspace.
 //   • brand:  sign in only, at /signin/brand. Staff create brand logins in
-//     the Campaign Workspace (/staff → Brands) and choose which Brand Reports
-//     each can open.
+//     the Campaign Workspace (/staff → Brands) and choose which campaigns
+//     each can see. The brand follows them, approves each one or asks for
+//     changes, and opens the brand report linked to it.
 // Staff keep the existing managers table + POST /api/login (see index.js);
 // /signin/staff is a front door to that same endpoint, and lands on the
 // admin site (admin.html), whose Campaign Workspace button opens staff.html,
@@ -133,9 +134,42 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
       niche: a.niche, status: a.status, createdAt: a.createdAt, profile, campaigns,
     };
   }
+  const jsonList = (raw) => { try { const v = JSON.parse(raw || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
+  const campaignIdsOf = (a) => jsonList(a.campaignIds).map(Number).filter(Number.isInteger);
+  const REVIEW_STATES = ['approved', 'changes'];
+
+  // The campaigns staff shared with this brand login: what the brand sees on
+  // its account page. Never the owner, the team's notes or creator contact
+  // details: just the plan, the creators' names and their progress.
+  function brandCampaigns(a) {
+    const ids = campaignIdsOf(a);
+    if (!ids.length) return [];
+    const rows = db.prepare(`SELECT * FROM workspace_campaigns WHERE id IN (${ids.map(() => '?').join(',')})`).all(...ids);
+    const rosterName = db.prepare(`SELECT name FROM talents WHERE id = ?`);
+    const accountName = db.prepare(`SELECT name FROM talent_accounts WHERE id = ?`);
+    const reportById = db.prepare(`SELECT id, slug, passcode, title, brandName, brandLogo FROM campaign_reports WHERE id = ?`);
+    const logoFor = db.prepare(`SELECT brandLogo FROM campaign_reports WHERE lower(brandName) = lower(?) AND brandLogo IS NOT NULL AND brandLogo != '' ORDER BY updatedAt DESC LIMIT 1`);
+    return rows.map((c) => {
+      const creators = jsonList(c.creators).map((x) => {
+        const ref = String(x.ref || '');
+        const row = ref.startsWith('r:') ? rosterName.get(ref.slice(2)) : ref.startsWith('a:') ? accountName.get(Number(ref.slice(2))) : null;
+        return { name: (row && row.name) || x.name || 'Creator', submitted: x.submitted || 0, approved: x.approved || 0 };
+      });
+      const rep = c.reportId ? reportById.get(c.reportId) : null;
+      const logo = (rep && rep.brandLogo) || (logoFor.get(c.brandName) || {}).brandLogo || '';
+      const reviews = jsonList(c.brandReviews).filter((r) => REVIEW_STATES.includes(r.state))
+        .map((r) => ({ state: r.state, note: r.note || '', by: r.by || '', mine: r.brandId === a.id, at: r.at }));
+      return {
+        id: c.id, name: c.name, brandName: c.brandName, brandLogo: logo, approver: c.approver, deadline: c.deadline,
+        deliverables: c.deliverables, platforms: jsonList(c.platforms), brief: c.brief, requirements: jsonList(c.requirements),
+        status: c.status, creators, reviews: reviews.slice(-10),
+        report: rep && rep.slug ? { id: rep.id, slug: rep.slug, passcode: rep.passcode, title: rep.title || rep.brandName } : null,
+        createdAt: c.createdAt, updatedAt: c.updatedAt,
+      };
+    });
+  }
   function brandReports(a) {
-    let ids = [];
-    try { ids = JSON.parse(a.reportIds || '[]'); } catch (e) { ids = []; }
+    const ids = jsonList(a.reportIds);
     if (!ids.length) return [];
     const rows = db.prepare(`SELECT id, slug, passcode, title, brandName, brandLogo, creators, updatedAt FROM campaign_reports`).all();
     return rows.filter((r) => ids.includes(r.id)).map((r) => {
@@ -150,7 +184,13 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
     });
   }
   function brandPublic(a) {
-    return { kind: 'brand', id: a.id, email: a.email, contactName: a.contactName, brandName: a.brandName, reports: brandReports(a) };
+    const campaigns = brandCampaigns(a);
+    // a report linked to one of their campaigns opens from the campaign
+    const viaCampaign = new Set(campaigns.map((c) => c.report && c.report.id).filter(Boolean));
+    return {
+      kind: 'brand', id: a.id, email: a.email, contactName: a.contactName, brandName: a.brandName,
+      campaigns, reports: brandReports(a).filter((r) => !viaCampaign.has(r.id)),
+    };
   }
   function slugify(str) {
     return (str || '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
@@ -262,6 +302,31 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
   // ======================= SIGNED-IN: BRAND =======================
   app.get('/api/brand/me', requirePortal('brand'), (req, res) => res.json(brandPublic(req.account)));
 
+  // The brand approves a campaign, or asks for changes with a note. Each
+  // answer is added to the campaign's brandReviews (the last one counts),
+  // and the team gets an email.
+  app.post('/api/brand/campaigns/:id/review', requirePortal('brand'), (req, res) => {
+    if (limited(req, 'review', 30, 15 * 60 * 1000)) return res.status(429).json({ error: 'Too many answers in a row. Try again in a few minutes.' });
+    const a = req.account;
+    const id = Number(req.params.id);
+    const c = campaignIdsOf(a).includes(id) ? db.prepare(`SELECT id, name, brandName, status, brandReviews FROM workspace_campaigns WHERE id = ?`).get(id) : null;
+    if (!c) return res.status(404).json({ error: 'This campaign isn\'t shared with you anymore.' });
+    if (c.status === 'completed') return res.status(400).json({ error: 'This campaign is finished, so there is nothing left to review.' });
+    const b = req.body || {};
+    if (!REVIEW_STATES.includes(b.state)) return res.status(400).json({ error: 'Choose Approve or Ask for changes.' });
+    const note = clean(b.note, 1000);
+    if (b.state === 'changes' && !note) return res.status(400).json({ error: 'Tell the team what to change.', field: 'note' });
+    const by = a.contactName || a.brandName;
+    const reviews = jsonList(c.brandReviews);
+    reviews.push({ state: b.state, note, by, email: a.email, brandId: a.id, at: nowIso() });
+    db.prepare(`UPDATE workspace_campaigns SET brandReviews = ? WHERE id = ?`).run(JSON.stringify(reviews.slice(-50)), c.id);
+    notifyStaff(
+      b.state === 'approved' ? `${a.brandName} approved ${c.name}` : `${a.brandName} asked for changes on ${c.name}`,
+      `${by} (${a.email}) from ${a.brandName} ${b.state === 'approved' ? 'approved' : 'asked for changes on'} the ${c.name} campaign.${note ? `\n\nTheir note:\n${note}` : ''}\n\nOpen it in the Campaign Workspace under Campaigns: ${req.protocol}://${req.get('host')}/staff`,
+    );
+    res.json(brandPublic(q.brandById.get(a.id)));
+  });
+
   // ======================= SIGNED-IN: BOTH =======================
   function changePassword(kind) {
     return (req, res) => {
@@ -284,8 +349,8 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
   // Everything the Campaign Workspace (staff.html) shows, in one request.
   app.get('/api/staff/workspace', requireAuth, (req, res) => {
     const talents = db.prepare(`SELECT id, email, name, platform, handle, niche, status, talent_id, createdAt, lastLoginAt FROM talent_accounts ORDER BY id DESC`).all();
-    const brands = db.prepare(`SELECT id, email, contactName, brandName, reportIds, active, createdAt, lastLoginAt FROM brand_accounts ORDER BY brandName COLLATE NOCASE`).all()
-      .map((b) => { let ids = []; try { ids = JSON.parse(b.reportIds || '[]'); } catch (e) { /* empty */ } return { ...b, reportIds: ids, active: !!b.active }; });
+    const brands = db.prepare(`SELECT id, email, contactName, brandName, reportIds, campaignIds, active, createdAt, lastLoginAt FROM brand_accounts ORDER BY brandName COLLATE NOCASE`).all()
+      .map((b) => ({ ...b, reportIds: jsonList(b.reportIds), campaignIds: campaignIdsOf(b), active: !!b.active }));
     const reports = db.prepare(`SELECT id, slug, passcode, title, brandName, brandLogo, creators, createdAt, updatedAt FROM campaign_reports ORDER BY sortOrder ASC`).all()
       .map((r) => {
         let creators = [];
@@ -384,6 +449,15 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
     res.json({ ok: true });
   });
 
+  // campaignIds sent by staff, kept only if those campaigns exist (null when
+  // none were sent, so an update keeps what the login already had)
+  function pickCampaigns(raw) {
+    if (!Array.isArray(raw)) return null;
+    const ids = [...new Set(raw.map(Number).filter(Number.isInteger))];
+    const known = db.prepare(`SELECT 1 FROM workspace_campaigns WHERE id = ?`);
+    return ids.filter((id) => known.get(id));
+  }
+
   app.post('/api/admin/brand-accounts', requireAuth, (req, res) => {
     const b = req.body || {};
     const email = normEmail(b.email);
@@ -396,8 +470,9 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
     const pwErr = checkPassword(password);
     if (pwErr) return res.status(400).json({ error: pwErr });
     const ids = Array.isArray(b.reportIds) ? b.reportIds.map(String) : [];
-    db.prepare(`INSERT INTO brand_accounts (email, passwordHash, contactName, brandName, reportIds, active, createdAt) VALUES (?, ?, ?, ?, ?, 1, ?)`)
-      .run(email, bcrypt.hashSync(password, 12), contactName, brandName, JSON.stringify(ids), nowIso());
+    const campaignIds = pickCampaigns(b.campaignIds) || [];
+    db.prepare(`INSERT INTO brand_accounts (email, passwordHash, contactName, brandName, reportIds, campaignIds, active, createdAt) VALUES (?, ?, ?, ?, ?, ?, 1, ?)`)
+      .run(email, bcrypt.hashSync(password, 12), contactName, brandName, JSON.stringify(ids), JSON.stringify(campaignIds), nowIso());
     res.json({ ok: true, password });
   });
 
@@ -413,10 +488,11 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
       if (!EMAIL_RE.test(email)) return res.status(400).json({ error: 'That email doesn\'t look right.' });
       if (q.brandByEmail.get(email)) return res.status(409).json({ error: 'A brand login with this email already exists.' });
     }
-    const ids = Array.isArray(b.reportIds) ? b.reportIds.map(String) : JSON.parse(a.reportIds || '[]');
+    const ids = Array.isArray(b.reportIds) ? b.reportIds.map(String) : jsonList(a.reportIds);
+    const campaignIds = pickCampaigns(b.campaignIds) || campaignIdsOf(a);
     const active = 'active' in b ? (b.active ? 1 : 0) : a.active;
-    db.prepare(`UPDATE brand_accounts SET email = ?, contactName = ?, brandName = ?, reportIds = ?, active = ? WHERE id = ?`)
-      .run(email, contactName, brandName, JSON.stringify(ids), active, a.id);
+    db.prepare(`UPDATE brand_accounts SET email = ?, contactName = ?, brandName = ?, reportIds = ?, campaignIds = ?, active = ? WHERE id = ?`)
+      .run(email, contactName, brandName, JSON.stringify(ids), JSON.stringify(campaignIds), active, a.id);
     if (!active) q.deleteAccountSessions.run('brand', a.id);
     let password;
     if (b.resetPassword) {

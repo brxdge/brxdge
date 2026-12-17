@@ -31,7 +31,7 @@
     choose: ['Bridging talent<br><span>and opportunity.</span>', 'One place for BRXDGE talent, brand partners and the team behind them.'],
     talent: ['Welcome back<br><span>to the roster.</span>', 'See where your application stands, your media kit and the campaigns you are part of.'],
     signup: ['Build a career,<br><span>not just a following.</span>', 'Create your account and tell us about your channels. The BRXDGE team reviews every application personally.'],
-    brand: ['From brief<br><span>to results.</span>', 'Open your campaign reports: every creator, every post and live performance, in one place.'],
+    brand: ['From brief<br><span>to results.</span>', 'Review your campaigns, follow their progress and open the reports: every creator, every post and live performance.'],
     staff: ['Behind<br><span>the bridge.</span>', 'Sign in to manage talent, brands, campaigns and reports.'],
     reset: ['Back in<br><span>a minute.</span>', 'Choose a new password and you will be signed out everywhere else.'],
   };
@@ -117,7 +117,7 @@
       <h2 class="disp">Sign in to BRXDGE</h2>
       <p class="lead">Choose how you work with us.</p>
       <div class="choose">
-        ${[['talent', 'Talent', 'Creators and pages on the BRXDGE roster'], ['brand', 'Brand', 'Partners viewing campaign reports'], ['staff', 'Staff', 'The BRXDGE team']].map(([k, t, s]) => `
+        ${[['talent', 'Talent', 'Creators and pages on the BRXDGE roster'], ['brand', 'Brand', 'Partners reviewing campaigns and reports'], ['staff', 'Staff', 'The BRXDGE team']].map(([k, t, s]) => `
           <a class="choice" href="/signin/${k}"><span class="ic">${icon(k)}</span><span><b>${t}</b><small>${s}</small></span><span class="go">${icon('arrow')}</span></a>`).join('')}
       </div>
       <p class="alt">New creator or page? <a href="/signup">Create a talent account</a></p>`;
@@ -131,7 +131,7 @@
     view.innerHTML = `
       <span class="kind">${icon(kind)} ${label}</span>
       <h2 class="disp">${staff ? 'Team sign in' : 'Welcome back'}</h2>
-      <p class="lead">${kind === 'talent' ? 'Sign in to your talent account.' : kind === 'brand' ? 'Sign in to see your campaign reports. Your login is set up by your BRXDGE manager.' : 'Use your admin username and password.'}</p>
+      <p class="lead">${kind === 'talent' ? 'Sign in to your talent account.' : kind === 'brand' ? 'Sign in to review your campaigns and open their reports. Your login is set up by your BRXDGE manager.' : 'Use your admin username and password.'}</p>
       <form id="form" novalidate>
         ${alertBox}
         ${staff

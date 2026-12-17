@@ -354,8 +354,11 @@ if (reportsNeedingBackfill.length) {
 // (talent_id → talents.id). 'declined' keeps the record so the same email
 // can't just sign up again unnoticed.
 //
-// brand_accounts: created by staff only (no public brand sign-up). reportIds
-// is a JSON array of campaign_reports.id values this brand may open.
+// brand_accounts: created by staff only (no public brand sign-up).
+// campaignIds is a JSON array of workspace_campaigns.id values the brand
+// can see and review (added below); a campaign's linked brand report opens
+// from there. reportIds is a JSON array of campaign_reports.id values shared
+// with the brand directly.
 //
 // portal_sessions: persisted (unlike the in-memory admin sessions), so a
 // redeploy doesn't sign every talent and brand out. Only a SHA-256 hash of
@@ -440,6 +443,20 @@ db.exec(`
     updatedAt     TEXT NOT NULL
   );
 `);
+
+// Brand review: staff share a campaign with brand logins
+// (brand_accounts.campaignIds) and the brand approves it or asks for
+// changes from their account page. brandReviews is a JSON array of
+// { state: 'approved' | 'changes', note, by, email, brandId, at }, oldest
+// first; the last one is where things stand.
+const brandAccountColumns = db.prepare(`PRAGMA table_info(brand_accounts)`).all().map(c => c.name);
+if (!brandAccountColumns.includes('campaignIds')) {
+  db.exec(`ALTER TABLE brand_accounts ADD COLUMN campaignIds TEXT NOT NULL DEFAULT '[]'`);
+}
+const workspaceCampaignColumns = db.prepare(`PRAGMA table_info(workspace_campaigns)`).all().map(c => c.name);
+if (!workspaceCampaignColumns.includes('brandReviews')) {
+  db.exec(`ALTER TABLE workspace_campaigns ADD COLUMN brandReviews TEXT NOT NULL DEFAULT '[]'`);
+}
 
 // A small helper matching the shape better-sqlite3's db.transaction() gave
 // us, since node:sqlite's DatabaseSync doesn't have that convenience

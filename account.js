@@ -145,35 +145,155 @@
     wirePw();
   }
 
-  /* ---------------- BRAND ---------------- */
-  function renderBrand(a) {
+  /* ---------------- BRAND ----------------
+     The campaigns the BRXDGE team shared with this login (staff tick them
+     in the Campaign Workspace): the plan, who's on it and how far along it
+     is. The brand approves each one or asks for changes, and opens the
+     brand report linked to it. Reports shared directly are listed after. */
+  const CST = { draft: 'Draft', active: 'Active', review: 'In review', wrapping: 'Wrapping up', completed: 'Completed' };
+  const DAY = 864e5;
+  // deadlines are plain dates (2027-01-30): read them as local days
+  const ymd = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || ''); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
+  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  function due(c) {
+    const t = ymd(c.deadline);
+    if (!t) return ['', ''];
+    const day = t.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    if (c.status === 'completed') return [`Final deadline ${day}`, ''];
+    const now = new Date(); now.setHours(0, 0, 0, 0);
+    const n = Math.round((t - now) / DAY);
+    if (n < 0) return [`Due ${day} · ${plural(-n, 'day')} overdue`, 'late'];
+    if (n === 0) return [`Due today, ${day}`, 'late'];
+    return [`Due ${day} · ${plural(n, 'day')} left`, n <= 5 ? 'late' : ''];
+  }
+  const lastReview = (c) => (c.reviews.length ? c.reviews[c.reviews.length - 1] : null);
+  const needsReview = (c) => c.status !== 'completed' && !lastReview(c);
+  const bar = (label, n, y, cls) => `<div class="cp-pb"><span>${label}: <b>${y ? `${n} of ${y}` : n}</b></span><div class="cp-tr"><i class="${cls}" style="width:${y ? Math.min(100, Math.round(n / y * 100)) : 0}%"></i></div></div>`;
+
+  function reviewBox(c) {
+    const r = lastReview(c);
+    const open = c.status !== 'completed';
+    const who = (x) => (x.mine ? 'You' : esc(x.by));
+    const ask = `<form class="cp-ask" data-id="${c.id}" hidden novalidate>
+        <div class="f"><label for="note-${c.id}">What should change?</label><textarea id="note-${c.id}" rows="4" maxlength="1000" placeholder="For example: swap the second requirement, or move the deadline a week."></textarea></div>
+        <div class="alert bad" role="alert"></div>
+        <div class="cp-acts"><button class="btn sm" type="submit">Send to BRXDGE</button><button class="btn ghost sm" type="button" data-cancel>Cancel</button></div>
+      </form>`;
+    if (!r) {
+      if (!open) return '';
+      return `<div class="cp-rv" id="rv-${c.id}" tabindex="-1"><b>Does this plan look right?</b><p>Approve it, or tell the BRXDGE team what to change.</p>
+        <div class="cp-acts"><button class="btn sm" type="button" data-approve="${c.id}">Approve</button><button class="btn ghost sm" type="button" data-ask="${c.id}">Ask for changes</button></div>${ask}</div>`;
+    }
+    const when = esc(fmtDate(r.at));
+    if (r.state === 'approved') {
+      return `<div class="cp-rv ok" id="rv-${c.id}" tabindex="-1"><b>✓ ${who(r)} approved this plan</b><small>${when}</small>${r.note ? `<p class="cp-note">${esc(r.note)}</p>` : ''}
+        ${open ? `<div class="cp-acts"><button class="btn ghost sm" type="button" data-ask="${c.id}">Ask for changes</button></div>${ask}` : ''}</div>`;
+    }
+    return `<div class="cp-rv warn" id="rv-${c.id}" tabindex="-1"><b>${who(r)} asked for changes</b><small>${when}</small><p class="cp-note">${esc(r.note)}</p>
+      ${open ? `<p>The BRXDGE team will update the plan. Approve it once it looks right.</p>
+      <div class="cp-acts"><button class="btn sm" type="button" data-approve="${c.id}">Approve now</button><button class="btn ghost sm" type="button" data-ask="${c.id}">Add another note</button></div>${ask}` : ''}</div>`;
+  }
+
+  function campCard(c) {
+    const t = c.creators.reduce((x, y) => ({ s: x.s + y.submitted, a: x.a + y.approved }), { s: 0, a: 0 });
+    const [dueText, late] = due(c);
+    const meta = [c.platforms.join(' · '), c.deliverables ? plural(c.deliverables, 'deliverable') : ''].filter(Boolean).join(' · ');
+    const plan = `
+      ${c.brief ? `<h4>Brief</h4><p class="cp-brief">${esc(c.brief)}</p>` : ''}
+      ${c.requirements.length ? `<h4>Review checklist</h4><ul class="cp-check">${c.requirements.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+      <h4>Creators</h4>
+      ${c.creators.length ? `<table class="cp-crs"><thead><tr><th>Creator</th><th>Submitted</th><th>Approved</th></tr></thead><tbody>${c.creators.map((x) => `<tr><td>${esc(x.name)}</td><td>${x.submitted}</td><td>${x.approved}</td></tr>`).join('')}</tbody></table>` : '<p class="empty" style="margin-top:4px">The team is still choosing creators.</p>'}
+      ${c.approver ? `<p class="cp-small">Client approver: ${esc(c.approver)}</p>` : ''}`;
+    return `<article class="cp" data-camp="${c.id}">
+      <div class="cp-top">
+        <span class="logo" aria-hidden="true">${c.brandLogo ? `<img src="${esc(c.brandLogo)}" alt="">` : esc(initials(c.brandName))}</span>
+        <div class="cp-hd"><h3>${esc(c.name)}</h3>${meta ? `<p class="meta">${esc(meta)}</p>` : ''}${dueText ? `<p class="cp-due ${late}">${esc(dueText)}</p>` : ''}</div>
+        <span class="cp-st ${esc(c.status)}">${esc(CST[c.status] || c.status)}</span>
+      </div>
+      <div class="cp-prog">${bar('Submitted', t.s, c.deliverables, '')}${bar('Approved', t.a, c.deliverables, 'g')}</div>
+      ${reviewBox(c)}
+      <details class="cp-more" ${needsReview(c) ? 'open' : ''}><summary>The plan: brief, checklist and creators</summary><div class="cp-plan">${plan}</div></details>
+      ${c.report ? `<div class="cp-foot"><button class="btn ghost sm" type="button" data-open="${esc(c.report.id)}" data-camp-report="${c.id}">Open the report</button></div>` : ''}
+    </article>`;
+  }
+
+  function openReport(r) {
+    if (!r || !r.slug) return toast('This report is not ready yet.');
+    // report.js remembers an unlocked passcode under this exact key for
+    // the tab's session, so saving it here opens the report straight
+    // past its passcode screen. Same tab on purpose: sessionStorage is
+    // per tab.
+    try { sessionStorage.setItem(`brxdge-report-passcode:slug:${r.slug}`, r.passcode); } catch (e) { /* they'll see the passcode screen instead */ }
+    location.assign(`/${encodeURIComponent(r.slug)}-report`);
+  }
+
+  function renderBrand(a, focusId) {
     const name = a.contactName || a.brandName;
     header(name);
     document.title = `${a.brandName} | BRXDGE`;
-    main.innerHTML = `
-      <div class="hello">
-        <h1 class="disp">Welcome, ${esc(first(name))}</h1>
-        <p>${esc(a.brandName)} campaign reports. Open one to see every creator, every post and live performance.</p>
-      </div>
-      ${a.reports.length ? `<div class="reports">${a.reports.map((r) => `
+    const order = (c) => (needsReview(c) ? 0 : (lastReview(c) || {}).state === 'changes' && c.status !== 'completed' ? 1 : c.status === 'completed' ? 3 : 2);
+    const camps = a.campaigns.slice().sort((x, y) => order(x) - order(y) || (x.deadline || '9999').localeCompare(y.deadline || '9999') || x.name.localeCompare(y.name));
+    const waiting = camps.filter(needsReview).length;
+    const reports = a.reports.length ? `<div class="reports">${a.reports.map((r) => `
         <article class="rep">
           <span class="logo">${r.brandLogo ? `<img src="${esc(r.brandLogo)}" alt="">` : esc(initials(r.brandName))}</span>
           <div><h3>${esc(r.title || r.brandName)}</h3><p class="meta">${r.creatorCount} creator${r.creatorCount === 1 ? '' : 's'} · ${r.postCount} post${r.postCount === 1 ? '' : 's'}${r.updatedAt ? ` · updated ${esc(fmtDate(r.updatedAt))}` : ''}</p></div>
           <button class="btn" data-open="${esc(r.id)}">Open report</button>
-        </article>`).join('')}</div>`
-      : `<section class="card" style="margin-top:28px"><h2>No reports yet</h2><p class="sub">Your BRXDGE manager adds campaign reports here as soon as they are ready.</p></section>`}
+        </article>`).join('')}</div>` : '';
+    main.innerHTML = `
+      <div class="hello">
+        <h1 class="disp">Welcome, ${esc(first(name))}</h1>
+        <p>${esc(a.brandName)} campaigns with BRXDGE. Review each plan, follow its progress and open its report.</p>
+        ${waiting ? `<span class="badge pending">${plural(waiting, 'campaign')} waiting for your review</span>` : ''}
+      </div>
+      ${camps.length ? `<h2 class="cp-sec">Campaigns <span>${camps.length}</span></h2><div class="cps">${camps.map((c) => campCard(c)).join('')}</div>`
+        : `<section class="card" style="margin-top:28px"><h2>No campaigns yet</h2><p class="sub">Your BRXDGE manager shares each campaign here, so you can review the plan and follow it.</p></section>`}
+      ${reports ? `<h2 class="cp-sec">${camps.length ? 'Other reports' : 'Reports'} <span>${a.reports.length}</span></h2>${reports}` : ''}
       <div style="max-width:520px;margin-top:28px">${pwCard}</div>`;
     main.querySelectorAll('[data-open]').forEach((btn) => btn.addEventListener('click', () => {
-      const r = a.reports.find((x) => x.id === btn.dataset.open);
-      if (!r || !r.slug) return toast('This report is not ready yet.');
-      // report.js remembers an unlocked passcode under this exact key for
-      // the tab's session, so saving it here opens the report straight
-      // past its passcode screen. Same tab on purpose: sessionStorage is
-      // per tab.
-      try { sessionStorage.setItem(`brxdge-report-passcode:slug:${r.slug}`, r.passcode); } catch (e) { /* they'll see the passcode screen instead */ }
-      location.assign(`/${encodeURIComponent(r.slug)}-report`);
+      const camp = btn.dataset.campReport ? a.campaigns.find((c) => String(c.id) === btn.dataset.campReport) : null;
+      openReport(camp ? camp.report : a.reports.find((x) => x.id === btn.dataset.open));
     }));
+    wireReviews(a);
     wirePw();
+    if (focusId) { const el = document.getElementById(`rv-${focusId}`); if (el) el.focus({ preventScroll: false }); }
+  }
+
+  function wireReviews(a) {
+    async function send(id, state, note, btn, err) {
+      btn.disabled = true;
+      try {
+        const fresh = await api(`/api/brand/campaigns/${id}/review`, { method: 'POST', body: JSON.stringify({ state, note }) });
+        renderBrand(fresh, id);
+        toast(state === 'approved' ? 'Approved. The BRXDGE team has been told.' : 'Sent. The BRXDGE team will update the plan.');
+      } catch (ex) {
+        btn.disabled = false;
+        if (err) { err.textContent = ex.message; err.classList.add('on'); } else toast(ex.message);
+      }
+    }
+    main.querySelectorAll('[data-approve]').forEach((btn) => btn.addEventListener('click', () => send(btn.dataset.approve, 'approved', '', btn)));
+    main.querySelectorAll('[data-ask]').forEach((btn) => btn.addEventListener('click', () => {
+      const form = main.querySelector(`.cp-ask[data-id="${btn.dataset.ask}"]`);
+      form.hidden = false;
+      btn.closest('.cp-acts').hidden = true;
+      form.querySelector('textarea').focus();
+    }));
+    main.querySelectorAll('.cp-ask').forEach((form) => {
+      const err = form.querySelector('.alert');
+      form.querySelector('[data-cancel]').addEventListener('click', () => {
+        form.hidden = true; err.classList.remove('on');
+        const acts = form.parentElement.querySelector('.cp-acts');
+        acts.hidden = false;
+        const back = acts.querySelector('[data-ask]'); if (back) back.focus();
+      });
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        err.classList.remove('on');
+        const note = form.querySelector('textarea').value.trim();
+        if (!note) { err.textContent = 'Tell the team what to change.'; err.classList.add('on'); form.querySelector('textarea').focus(); return; }
+        send(form.dataset.id, 'changes', note, form.querySelector('[type=submit]'), err);
+      });
+    });
   }
 
   (async () => {

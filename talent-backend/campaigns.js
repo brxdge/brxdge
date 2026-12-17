@@ -4,6 +4,10 @@
 // Stored in workspace_campaigns (see db.js). Staff only: every route here
 // uses requireAuth.
 //
+// Staff also choose which brand logins can see a campaign
+// (brand_accounts.campaignIds). The brand reviews it from their account page
+// (portal.js), and their answers come back here in brandReviews.
+//
 // Creators are changed one at a time (add, update counts, remove) instead of
 // saving the whole list, so two teammates working on the same campaign
 // don't overwrite each other.
@@ -17,7 +21,7 @@ module.exports = function registerCampaigns(app, { db, requireAuth }) {
   const nowIso = () => new Date().toISOString();
   const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
   const list = (raw) => { try { const v = JSON.parse(raw || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
-  const shape = (r) => r && ({ ...r, platforms: list(r.platforms), requirements: list(r.requirements), creators: list(r.creators) });
+  const shape = (r) => r && ({ ...r, platforms: list(r.platforms), requirements: list(r.requirements), creators: list(r.creators), brandReviews: list(r.brandReviews) });
   const q = {
     all: db.prepare(`SELECT * FROM workspace_campaigns ORDER BY id DESC`),
     byId: db.prepare(`SELECT * FROM workspace_campaigns WHERE id = ?`),
@@ -26,7 +30,11 @@ module.exports = function registerCampaigns(app, { db, requireAuth }) {
     report: db.prepare(`SELECT 1 FROM campaign_reports WHERE id = ?`),
     rosterName: db.prepare(`SELECT name FROM talents WHERE id = ?`),
     accountName: db.prepare(`SELECT name FROM talent_accounts WHERE id = ?`),
+    brand: db.prepare(`SELECT id, campaignIds FROM brand_accounts WHERE id = ?`),
+    brandsAll: db.prepare(`SELECT id, campaignIds FROM brand_accounts`),
+    setBrandCampaigns: db.prepare(`UPDATE brand_accounts SET campaignIds = ? WHERE id = ?`),
   };
+  const idsOf = (raw) => list(raw).map(Number).filter(Number.isInteger);
   const find = (id) => q.byId.get(Number(id));
 
   // The editable fields in a request body. With `partial` (an update), only
@@ -102,8 +110,34 @@ module.exports = function registerCampaigns(app, { db, requireAuth }) {
     res.json({ ok: true, campaign: shape(find(c.id)) });
   });
 
+  // Deleting a campaign also takes it off every brand login that could see it.
+  const removeCampaign = db.transaction((id) => {
+    db.prepare(`DELETE FROM workspace_campaigns WHERE id = ?`).run(id);
+    q.brandsAll.all().forEach((b) => {
+      const ids = idsOf(b.campaignIds);
+      if (ids.includes(id)) q.setBrandCampaigns.run(JSON.stringify(ids.filter((x) => x !== id)), b.id);
+    });
+  });
   app.delete('/api/staff/campaigns/:id', requireAuth, (req, res) => {
-    db.prepare(`DELETE FROM workspace_campaigns WHERE id = ?`).run(Number(req.params.id));
+    removeCampaign(Number(req.params.id));
+    res.json({ ok: true });
+  });
+
+  // ---- brand logins that can see a campaign ----
+  app.post('/api/staff/campaigns/:id/brands', requireAuth, (req, res) => {
+    const c = find(req.params.id);
+    if (!c) return res.status(404).json({ error: 'That campaign no longer exists.' });
+    const b = q.brand.get(Number((req.body || {}).brandId));
+    if (!b) return res.status(404).json({ error: 'That brand login no longer exists.' });
+    const ids = idsOf(b.campaignIds);
+    if (!ids.includes(c.id)) q.setBrandCampaigns.run(JSON.stringify([...ids, c.id]), b.id);
+    res.json({ ok: true });
+  });
+  app.delete('/api/staff/campaigns/:id/brands/:brandId', requireAuth, (req, res) => {
+    const b = q.brand.get(Number(req.params.brandId));
+    if (!b) return res.status(404).json({ error: 'That brand login no longer exists.' });
+    const id = Number(req.params.id);
+    q.setBrandCampaigns.run(JSON.stringify(idsOf(b.campaignIds).filter((x) => x !== id)), b.id);
     res.json({ ok: true });
   });
 
