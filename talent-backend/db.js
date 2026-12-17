@@ -419,7 +419,8 @@ db.exec(`
 // reports); a campaign can point at one brand report through reportId.
 //
 // status: draft | active | review | wrapping | completed.
-// creators: JSON array of { ref, name, submitted, approved }, where ref is
+// creators: JSON array of { ref, name, submitted, approved } (plus addedAt,
+// joinedAt and progressAt dates where known), where ref is
 // 'r:<talents.id>' for a roster profile or 'a:<talent_accounts.id>' for a
 // talent login with no roster profile. Plain text on purpose, like
 // talent_accounts.talent_id (roster saves delete and re-insert rows).
@@ -462,6 +463,22 @@ if (!workspaceCampaignColumns.includes('brandReviews')) {
 // creator who joins that way is added to `creators` with a joinedAt time.
 if (!workspaceCampaignColumns.includes('openToAll')) {
   db.exec(`ALTER TABLE workspace_campaigns ADD COLUMN openToAll INTEGER NOT NULL DEFAULT 0`);
+}
+
+// Dates for a creator's Activity page (account.js): when the team approved
+// or declined the account, and when a login's password last changed.
+// Campaign creators carry their own dates too: addedAt (staff put them on
+// it), joinedAt (they joined an open campaign), progressAt (staff changed
+// their counts). Older rows simply have none.
+const talentAccountColumns = db.prepare(`PRAGMA table_info(talent_accounts)`).all().map(c => c.name);
+if (!talentAccountColumns.includes('reviewedAt')) {
+  db.exec(`ALTER TABLE talent_accounts ADD COLUMN reviewedAt TEXT`);
+}
+if (!talentAccountColumns.includes('passwordChangedAt')) {
+  db.exec(`ALTER TABLE talent_accounts ADD COLUMN passwordChangedAt TEXT`);
+}
+if (!brandAccountColumns.includes('passwordChangedAt')) {
+  db.exec(`ALTER TABLE brand_accounts ADD COLUMN passwordChangedAt TEXT`);
 }
 
 // A small helper matching the shape better-sqlite3's db.transaction() gave

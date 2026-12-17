@@ -39,19 +39,136 @@
   const first = (n) => String(n || '').trim().split(/\s+/)[0] || '';
   const fmtDate = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }); };
 
-  function header(name) {
-    $('#who').innerHTML = `<span>Signed in as <b>${esc(name)}</b></span><span class="av" aria-hidden="true">${esc(initials(name))}</span><button class="btn ghost sm" id="signout">Sign out</button>`;
-    $('#signout').addEventListener('click', async () => {
-      try { await fetch(API + '/api/portal/logout', { method: 'POST', headers: { Authorization: `Bearer ${session.token}` } }); } catch (e) { /* ignore */ }
-      clearSession();
-      location.assign(`/signin/${session.kind}`);
-    });
+  // ---------- shared: dates ----------
+  const DAY = 864e5;
+  // deadlines are plain dates (2027-01-30): read them as local days
+  const ymd = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || ''); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
+  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  function due(c) {
+    const t = ymd(c.deadline);
+    if (!t) return ['', ''];
+    const day = t.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    if (c.status === 'completed') return [`Final deadline ${day}`, ''];
+    const now = new Date(); now.setHours(0, 0, 0, 0);
+    const n = Math.round((t - now) / DAY);
+    if (n < 0) return [`Due ${day} · ${plural(-n, 'day')} overdue`, 'late'];
+    if (n === 0) return [`Due today, ${day}`, 'late'];
+    return [`Due ${day} · ${plural(n, 'day')} left`, n <= 5 ? 'late' : ''];
+  }
+  // a moment on the Activity page: "Today, 3:19 PM", "Dec 15, 9:02 AM"
+  function when(iso) {
+    const d = new Date(iso);
+    if (isNaN(d)) return '';
+    const time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+    const day = new Date(d); day.setHours(0, 0, 0, 0);
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const n = Math.round((today - day) / DAY);
+    if (n === 0) return `Today, ${time}`;
+    if (n === 1) return `Yesterday, ${time}`;
+    if (d.getFullYear() === today.getFullYear()) return `${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, ${time}`;
+    return fmtDate(iso);
   }
 
-  const pwCard = `
+  // ---------- header: the avatar opens the account menu ----------
+  const IC = {
+    home: '<path d="M4 10.5 12 4l8 6.5V20h-5.5v-6h-5v6H4z"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c.8-3.6 3.9-5.5 7.5-5.5s6.7 1.9 7.5 5.5"/>',
+    pulse: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
+    chart: '<path d="M5 20V11M12 20V5M19 20v-6"/>',
+    lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+    out: '<path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M9 16l-4-4 4-4M5 12h10"/>',
+    chev: '<path d="m6 9 6 6 6-6"/>',
+    back: '<path d="m15 18-6-6 6-6"/>',
+    star: '<path d="M12 4v16M4 12h16"/>',
+    check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+    flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+    x: '<path d="M7 7l10 10M17 7 7 17"/>',
+  };
+  const icon = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>`;
+
+  let menuActs = [];
+  // items: [{ label, icon, href, view }] for pages, or [{ label, icon, act }]
+  // for an action. Sign out is always last.
+  function header(name, email, items) {
+    menuActs = items;
+    $('#who').innerHTML = `<div class="me">
+      <button type="button" class="me-btn" id="meBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="meMenu"><span class="me-nm">${esc(name)}</span><span class="av" aria-hidden="true">${esc(initials(name))}</span><span class="sr">, account menu</span>${icon('chev')}</button>
+      <div class="me-pop" id="mePop" hidden>
+        <p class="me-hd">Signed in as <b>${esc(name)}</b><small>${esc(email)}</small></p>
+        <div role="menu" id="meMenu" aria-label="Account">
+          ${items.map((it, i) => (it.href
+            ? `<a role="menuitem" tabindex="-1" href="${it.href}" data-view="${it.view}">${icon(it.icon)}${esc(it.label)}</a>`
+            : `<button role="menuitem" tabindex="-1" type="button" data-item="${i}">${icon(it.icon)}${esc(it.label)}</button>`)).join('')}
+          <div class="me-sep" role="separator"></div>
+          <button role="menuitem" tabindex="-1" type="button" data-signout>${icon('out')}Sign out</button>
+        </div>
+      </div>
+    </div>`;
+    const btn = $('#meBtn'), pop = $('#mePop');
+    const items_ = () => [...pop.querySelectorAll('[role=menuitem]')];
+    const isOpen = () => !pop.hidden;
+    const open = (i) => {
+      pop.hidden = false; btn.setAttribute('aria-expanded', 'true');
+      const it = items_(); it[(i + it.length) % it.length].focus();
+    };
+    const close = (back) => {
+      if (!isOpen()) return;
+      pop.hidden = true; btn.setAttribute('aria-expanded', 'false');
+      if (back) btn.focus();
+    };
+    header.close = close;
+    btn.addEventListener('click', () => (isOpen() ? close(false) : open(0)));
+    btn.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); open(e.key === 'ArrowDown' ? 0 : -1); }
+    });
+    pop.addEventListener('keydown', (e) => {
+      const it = items_(), i = it.indexOf(document.activeElement);
+      const go = (n) => { e.preventDefault(); it[(n + it.length) % it.length].focus(); };
+      if (e.key === 'ArrowDown') go(i + 1);
+      else if (e.key === 'ArrowUp') go(i - 1);
+      else if (e.key === 'Home') go(0);
+      else if (e.key === 'End') go(-1);
+      else if (e.key === 'Escape') { e.preventDefault(); close(true); }
+      else if (e.key === 'Tab') close(false);
+    });
+    pop.addEventListener('click', (e) => {
+      const el = e.target.closest('[role=menuitem]');
+      if (!el) return;
+      if (el.hasAttribute('data-signout')) { signOut(); return; }
+      close(false);
+      if (el.dataset.item) { menuActs[el.dataset.item].act(); return; }
+      // the page they're already on: no hash change, so take them to its top
+      if (el.hash === location.hash || (!location.hash && el.dataset.view === '' && el.hash === '#overview')) { e.preventDefault(); pageTop(); }
+    });
+  }
+  // close the menu on a click anywhere else
+  document.addEventListener('click', (e) => { if (header.close && !e.target.closest('.me')) header.close(false); });
+  function setHeaderName(name) {
+    const b = $('#meBtn'); if (!b) return;
+    b.querySelector('.me-nm').textContent = name;
+    b.querySelector('.av').textContent = initials(name);
+    $('#mePop .me-hd b').textContent = name;
+  }
+  function markView(v) {
+    document.querySelectorAll('#mePop a[data-view]').forEach((a) => {
+      if (a.dataset.view === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    });
+  }
+  function pageTop() {
+    window.scrollTo(0, 0);
+    const h = main.querySelector('h1'); if (h) h.focus({ preventScroll: true });
+  }
+  async function signOut() {
+    try { await fetch(API + '/api/portal/logout', { method: 'POST', headers: { Authorization: `Bearer ${session.token}` } }); } catch (e) { /* ignore */ }
+    clearSession();
+    location.assign(`/signin/${session.kind}`);
+  }
+
+  const pwCard = (changedAt) => `
     <section class="card">
-      <h2>Change password</h2>
+      <h2>Password</h2>
       <p class="sub">You will stay signed in here and be signed out everywhere else.</p>
+      <p class="sub pw-when" id="pwWhen">${changedAt ? `Last changed ${esc(when(changedAt))}.` : ''}</p>
       <form id="pwForm" novalidate>
         <div class="alert bad" id="pwErr" role="alert"></div>
         <div class="f"><label for="currentPassword">Current password</label><input id="currentPassword" type="password" autocomplete="current-password"></div>
@@ -59,8 +176,9 @@
         <button class="btn" type="submit">Update password</button>
       </form>
     </section>`;
-  function wirePw() {
+  function wirePw(onDone) {
     const form = $('#pwForm');
+    if (!form) return;
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const err = $('#pwErr'); err.classList.remove('on');
@@ -70,18 +188,44 @@
       try {
         await api(`/api/${session.kind}/password`, { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) });
         form.reset(); toast('Password updated');
+        const at = new Date().toISOString();
+        $('#pwWhen').textContent = `Last changed ${when(at)}.`;
+        if (onDone) onDone(at);
       } catch (ex) { err.textContent = ex.message; err.classList.add('on'); }
       b.disabled = false;
     });
   }
 
   /* ---------------- TALENT ----------------
-     A creator's account: the campaigns the BRXDGE team put them on (with a
-     "Next up" banner for the nearest deadline), campaigns open to every
-     creator that they can join, their application, details and media kit. */
+     A creator's account, in four pages that the avatar menu opens (the
+     URL hash picks one):
+       Overview (#overview, or none): their application while it's being
+         reviewed, the campaigns they're on with a "Next up" banner,
+         campaigns open to join, their media kit and recent activity.
+       Profile (#profile): their details, password and account.
+       Activity (#activity): what happened on the account, newest first.
+       Summary (#summary): their numbers across campaigns and brands. */
   const TST = { draft: 'Planning', active: 'Active', review: 'In review', wrapping: 'Wrapping up', completed: 'Completed' };
   const LIVE = ['active', 'review', 'wrapping'];
+  const PAGES = { profile: 'Profile', activity: 'Activity', summary: 'Summary' };
+  const TALENT_MENU = [
+    { label: 'Overview', icon: 'home', href: '#overview', view: '' },
+    { label: 'Profile', icon: 'user', href: '#profile', view: 'profile' },
+    { label: 'Activity', icon: 'pulse', href: '#activity', view: 'activity' },
+    { label: 'Summary', icon: 'chart', href: '#summary', view: 'summary' },
+  ];
+  const BADGE = { pending: 'Under review', approved: 'Approved', declined: 'Not approved' };
+  let T = null; // the signed-in creator, as /api/talent/me returned it
+  let welcome = !!new URLSearchParams(location.search).get('welcome');
+  const viewOf = () => { const h = location.hash.slice(1); return PAGES[h] ? h : ''; };
+
   const logoTag = (c) => `<span class="logo" aria-hidden="true">${c.brandLogo ? `<img src="${esc(c.brandLogo)}" alt="">` : esc(initials(c.brandName))}</span>`;
+  const byDue = (x, y) => (x.deadline || '9999').localeCompare(y.deadline || '9999') || x.name.localeCompare(y.name);
+  const rank = (c) => (LIVE.includes(c.status) ? 0 : c.status === 'draft' ? 1 : 2);
+  function work(a) {
+    const w = a.work || { mine: [], open: [] };
+    return { mine: w.mine.slice().sort((x, y) => rank(x) - rank(y) || byDue(x, y)), open: w.open.slice().sort(byDue) };
+  }
   function campPlan(c, extra = '') {
     return `${c.brief ? `<h4>Brief</h4><p class="cp-brief">${esc(c.brief)}</p>` : '<p class="empty" style="margin-top:8px">The brief is on its way.</p>'}
       ${c.requirements.length ? `<h4>Checklist</h4><ul class="cp-check">${c.requirements.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
@@ -110,41 +254,73 @@
     </article>`;
   }
 
-  function renderTalent(a, focusId) {
-    header(a.name);
-    document.title = 'Your account | BRXDGE';
+  // What happened on the account, newest first. Things from before these
+  // dates were kept have no time and sit just after "account created".
+  function talentEvents(a) {
+    const ev = [];
+    ev.push({ at: a.createdAt, k: 'start', t: 'You created your BRXDGE account', s: 'Your application went to the BRXDGE team.' });
+    if (a.status === 'approved') ev.push({ at: a.reviewedAt, k: 'ok', t: 'The BRXDGE team approved your account', s: 'Welcome to the roster.' });
+    if (a.status === 'declined') ev.push({ at: a.reviewedAt, k: 'no', t: 'The BRXDGE team reviewed your application', s: 'Not a fit right now. You are welcome to apply again as your channels grow.' });
+    work(a).mine.forEach((c) => {
+      const nm = `<b>${esc(c.name)}</b>`;
+      if (c.joinedAt) ev.push({ at: c.joinedAt, k: 'camp', t: `You joined ${nm}`, s: c.brandName });
+      else ev.push({ at: c.addedAt, k: 'camp', t: `The team put you on ${nm}`, s: c.brandName });
+      if (c.progressAt) ev.push({ at: c.progressAt, k: 'prog', t: `Your progress on ${nm} was updated`, s: `${c.submitted} submitted · ${c.approved} approved` });
+    });
+    if (a.passwordChangedAt) ev.push({ at: a.passwordChangedAt, k: 'lock', t: 'Your password was changed', s: 'Other devices were signed out.' });
+    const start = Date.parse(a.createdAt) || 0;
+    const time = (e) => (e.at ? Date.parse(e.at) || 0 : start + 1);
+    return ev.sort((x, y) => time(y) - time(x));
+  }
+  const EV_IC = { start: 'star', ok: 'check', no: 'x', camp: 'flag', prog: 'chart', lock: 'lock' };
+  // e.t is built from escaped parts above
+  const evItem = (e) => `<li class="ev ${e.k}"><span class="ev-ic">${icon(EV_IC[e.k])}</span><span class="ev-tx"><span class="ev-t">${e.t}</span>${e.s ? `<small>${esc(e.s)}</small>` : ''}</span>${e.at ? `<time datetime="${esc(e.at)}">${esc(when(e.at))}</time>` : ''}</li>`;
+
+  function pageHead(title, sub) {
+    return `<div class="hello pg"><a class="back" href="#overview">${icon('back')}Overview</a><h1 class="disp" tabindex="-1">${esc(title)}</h1><p>${esc(sub)}</p></div>`;
+  }
+
+  // ----- Overview -----
+  function overviewView(a) {
     const status = a.status;
-    const welcome = new URLSearchParams(location.search).get('welcome');
+    const approved = status === 'approved';
+    const { mine, open } = work(a);
+    const live = mine.filter((c) => LIVE.includes(c.status));
+    const next = live.slice().sort(byDue)[0]; // the live campaign due soonest
     const steps = [
       ['Account created', fmtDate(a.createdAt), 'done'],
-      ['Under review', status === 'pending' ? 'The BRXDGE team looks at your channels and content.' : status === 'declined' ? 'Reviewed' : 'Reviewed', status === 'pending' ? 'now' : 'done'],
-      [status === 'declined' ? 'Not a fit right now' : 'Approved', status === 'approved' ? 'Welcome to the roster. Your manager will be in touch.' : status === 'declined' ? 'Thanks for applying. You are welcome to apply again as your channels grow.' : 'We email you as soon as it happens.', status === 'pending' ? '' : 'done'],
+      ['Under review', status === 'pending' ? 'The BRXDGE team looks at your channels and content.' : 'Reviewed', status === 'pending' ? 'now' : 'done'],
+      [status === 'declined' ? 'Not a fit right now' : 'Approved', status === 'declined' ? 'Thanks for applying. You are welcome to apply again as your channels grow.' : 'We email you as soon as it happens.', status === 'pending' ? '' : 'done'],
     ];
-    const badge = { pending: 'Under review', approved: 'Approved', declined: 'Not approved' }[status] || status;
-    const work = a.work || { mine: [], open: [] };
-    const byDue = (x, y) => (x.deadline || '9999').localeCompare(y.deadline || '9999') || x.name.localeCompare(y.name);
-    const rank = (c) => (LIVE.includes(c.status) ? 0 : c.status === 'draft' ? 1 : 2);
-    const mine = work.mine.slice().sort((x, y) => rank(x) - rank(y) || byDue(x, y));
-    const open = work.open.slice().sort(byDue);
-    // the live campaign due soonest
-    const next = mine.filter((c) => LIVE.includes(c.status)).sort(byDue)[0];
-    let nextLine = '';
-    if (next) {
-      const [d] = due(next);
-      nextLine = `${esc(next.name)}${d ? ` · ${esc(d)}` : ''}`;
-    }
-    const application = `
-          <section class="card">
+    const tagline = welcome ? 'Your account is ready and your application is with the BRXDGE team.'
+      : !approved ? 'Your BRXDGE talent account.'
+      : live.length ? `You are on ${plural(live.length, 'live campaign')}${open.length ? `, and ${plural(open.length, 'campaign')} ${open.length === 1 ? 'is' : 'are'} open to join` : ''}.`
+      : open.length ? `${plural(open.length, 'campaign')} ${open.length === 1 ? 'is' : 'are'} open to join.` : 'No live campaigns right now. New ones show up here.';
+    const ev = talentEvents(a);
+    return `
+      <div class="hello">
+        <h1 class="disp" tabindex="-1">${welcome ? 'You are in' : 'Hi'}, ${esc(first(a.name))}</h1>
+        <p>${esc(tagline)}</p>
+        ${approved ? '' : `<span class="badge ${esc(status)}">${esc(BADGE[status] || status)}</span>`}
+      </div>
+      ${next ? `<section class="nx" aria-label="Next up">
+        <p class="nx-k">Next up</p>
+        <h2 class="disp">${esc(next.brandName)}</h2>
+        <p class="nx-l">${esc(next.name)}${due(next)[0] ? ` · ${esc(due(next)[0])}` : ''}</p>
+        <div class="nx-a"><button class="btn" type="button" data-read="${next.id}">Read the brief</button>${mine.length > 1 ? `<button class="nx-all" type="button" data-all>All your campaigns (${mine.length})</button>` : ''}</div>
+      </section>` : ''}
+      <div class="grid2">
+        <div>
+          ${approved ? '' : `<section class="card">
             <h2>Application</h2>
             <p class="sub">Where things stand.</p>
             <ol class="steps">${steps.map(([t, s2, c], i) => `<li class="${c}"><span class="dot">${c === 'done' ? '✓' : i + 1}</span><span><b>${t}</b><small>${esc(s2)}</small></span></li>`).join('')}</ol>
-          </section>`;
-    const campaigns = `
-          <section class="card">
-            <h2>Your campaigns</h2>
+          </section>`}
+          ${approved || mine.length ? `<section class="card" id="yours" tabindex="-1" aria-labelledby="yoursH">
+            <h2 id="yoursH">Your campaigns</h2>
             <p class="sub">Campaigns the BRXDGE team put you on.</p>
             ${mine.length ? `<div class="tcs">${mine.map(talentCamp).join('')}</div>` : `<p class="empty">Nothing yet. When the team puts you on a campaign, it shows up here with its brief.</p>`}
-          </section>
+          </section>` : ''}
           ${open.length ? `<section class="card">
             <h2>Open campaigns</h2>
             <p class="sub">Open to every BRXDGE creator. Join one and the team will be in touch.</p>
@@ -154,27 +330,65 @@
             <h2>Past brand campaigns</h2>
             <p class="sub">Brand reports you appear in.</p>
             <div class="list">${a.campaigns.map((c) => `<div class="it"><span><b>${esc(c.title || c.brandName)}</b><br><small>${esc(c.brandName)}</small></span><small>${esc(fmtDate(c.updatedAt))}</small></div>`).join('')}</div>
-          </section>` : ''}`;
-    main.innerHTML = `
-      <div class="hello">
-        <h1 class="disp">${welcome ? 'You are in' : 'Hi'}, ${esc(first(a.name))}</h1>
-        <p>${welcome ? 'Your account is ready and your application is with the BRXDGE team.' : 'Your BRXDGE talent account.'}</p>
-        <span class="badge ${esc(status)}">${esc(badge)}</span>
-      </div>
-      ${next ? `<section class="nx" aria-label="Next up">
-        <p class="nx-k">Next up</p>
-        <h2 class="disp">${esc(next.brandName)}</h2>
-        <p class="nx-l">${nextLine}</p>
-        <div class="nx-a"><button class="btn" type="button" data-read="${next.id}">Read the brief</button>${mine.length > 1 ? `<a class="nx-all" href="#yours">All your campaigns (${mine.length})</a>` : ''}</div>
-      </section>` : ''}
+          </section>` : ''}
+        </div>
+        <div>
+          <section class="card">
+            <h2>Media kit</h2>
+            ${a.profile ? `
+              <div class="kit"><span class="ph">${a.profile.photo ? `<img src="${esc(a.profile.photo)}" alt="">` : esc(initials(a.profile.name))}</span><span><b>${esc(a.profile.name)}</b><br><small style="color:var(--mute)">${esc(a.profile.niche || 'BRXDGE talent')}</small></span></div>
+              <p style="margin-top:16px"><a class="btn block" href="/?talent=${encodeURIComponent(a.profile.slug)}">View your media kit</a></p>`
+            : `<p class="empty">${approved ? 'Your manager is setting up your media kit. It will appear here once it is live.' : 'Once you are approved, your BRXDGE media kit appears here.'}</p>`}
+          </section>
+          ${approved ? `<section class="card">
+            <h2>Recent activity</h2>
+            <ol class="evs sm">${ev.slice(0, 4).map(evItem).join('')}</ol>
+            <p class="more"><a href="#activity">See all activity</a></p>
+          </section>` : `<section class="card">
+            <h2>Your details</h2>
+            <p class="sub">${status === 'declined' ? 'Keep your channels up to date in case you apply again.' : 'The team reviews the channels in your details. Make sure they are right.'}</p>
+            <p class="more"><a class="btn ghost sm" href="#profile">Check your details</a></p>
+          </section>`}
+        </div>
+      </div>`;
+  }
+  function wireOverview() {
+    // "Read the brief": open that campaign's brief and take them to it
+    main.querySelectorAll('[data-read]').forEach((btn) => btn.addEventListener('click', () => {
+      const d = main.querySelector(`details[data-brief="${btn.dataset.read}"]`);
+      if (!d) return;
+      d.open = true;
+      d.closest('.tc').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+      d.querySelector('summary').focus({ preventScroll: true });
+    }));
+    main.querySelectorAll('[data-all]').forEach((btn) => btn.addEventListener('click', () => {
+      const s = $('#yours'); if (!s) return;
+      s.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+      s.focus({ preventScroll: true });
+    }));
+    main.querySelectorAll('[data-join]').forEach((btn) => btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      try {
+        const fresh = await api(`/api/talent/campaigns/${btn.dataset.join}/join`, { method: 'POST', body: '{}' });
+        const c = fresh.work.mine.find((x) => String(x.id) === btn.dataset.join);
+        T = fresh;
+        showTalent({ focusId: btn.dataset.join });
+        toast(c ? `You joined ${c.name}. The BRXDGE team will be in touch.` : 'You joined the campaign.');
+      } catch (ex) { btn.disabled = false; toast(ex.message); }
+    }));
+  }
+
+  // ----- Profile -----
+  function profileView(a) {
+    return `${pageHead('Profile', 'Your details, password and account.')}
       <div class="grid2">
-        <div id="yours">
-          ${status === 'approved' || mine.length ? campaigns + application : application + campaigns}
+        <div>
           <section class="card">
             <h2>Your details</h2>
-            <p class="sub">Email: ${esc(a.email)}</p>
+            <p class="sub">What the BRXDGE team and brands know you by.</p>
             <form id="profileForm" novalidate>
               <div class="alert bad" id="profErr" role="alert"></div>
+              <div class="f"><label for="pEmail">Email</label><input id="pEmail" value="${esc(a.email)}" readonly aria-describedby="pEmailHint"><div class="hint" id="pEmailHint">You sign in with this email. To change it, ask the BRXDGE team.</div></div>
               <div class="f"><label for="pName">Full name</label><input id="pName" value="${esc(a.name)}" autocomplete="name" maxlength="120"></div>
               <div class="row2">
                 <div class="f"><label for="pPlatform">Main platform</label><select id="pPlatform">${PLATFORMS.map((p) => `<option ${p === a.platform ? 'selected' : ''}>${p}</option>`).join('')}</select></div>
@@ -186,46 +400,105 @@
           </section>
         </div>
         <div>
+          ${pwCard(a.passwordChangedAt)}
           <section class="card">
-            <h2>Media kit</h2>
-            ${a.profile ? `
-              <div class="kit"><span class="ph">${a.profile.photo ? `<img src="${esc(a.profile.photo)}" alt="">` : esc(initials(a.profile.name))}</span><span><b>${esc(a.profile.name)}</b><br><small style="color:var(--mute)">${esc(a.profile.niche || 'BRXDGE talent')}</small></span></div>
-              <p style="margin-top:16px"><a class="btn block" href="/?talent=${encodeURIComponent(a.profile.slug)}">View your media kit</a></p>`
-            : `<p class="empty">${status === 'approved' ? 'Your manager is setting up your media kit. It will appear here once it is live.' : 'Once you are approved, your BRXDGE media kit appears here.'}</p>`}
+            <h2>Account</h2>
+            <dl class="facts">
+              <div><dt>Status</dt><dd><span class="badge ${esc(a.status)}">${esc(BADGE[a.status] || a.status)}</span></dd></div>
+              <div><dt>Member since</dt><dd>${esc(fmtDate(a.createdAt))}</dd></div>
+              <div><dt>Media kit</dt><dd>${a.profile ? `<a href="/?talent=${encodeURIComponent(a.profile.slug)}">View it</a>` : 'Not live yet'}</dd></div>
+            </dl>
+            <p class="more"><button class="btn ghost sm" type="button" data-signout>${icon('out')}Sign out</button></p>
           </section>
-          ${pwCard}
         </div>
       </div>`;
-    if (welcome) history.replaceState(null, '', '/account');
+  }
+  function wireProfile() {
     $('#profileForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const err = $('#profErr'); err.classList.remove('on');
       const b = e.target.querySelector('[type=submit]'); b.disabled = true;
       try {
-        const updated = await api('/api/talent/me', { method: 'POST', body: JSON.stringify({ name: $('#pName').value, platform: $('#pPlatform').value, handle: $('#pHandle').value, niche: $('#pNiche').value }) });
-        header(updated.name); toast('Details saved');
+        T = await api('/api/talent/me', { method: 'POST', body: JSON.stringify({ name: $('#pName').value, platform: $('#pPlatform').value, handle: $('#pHandle').value, niche: $('#pNiche').value }) });
+        setHeaderName(T.name); toast('Details saved');
       } catch (ex) { err.textContent = ex.message; err.classList.add('on'); }
       b.disabled = false;
     });
-    // "Read the brief": open that campaign's brief and take them to it
-    main.querySelectorAll('[data-read]').forEach((btn) => btn.addEventListener('click', () => {
-      const d = main.querySelector(`details[data-brief="${btn.dataset.read}"]`);
-      if (!d) return;
-      d.open = true;
-      d.closest('.tc').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
-      d.querySelector('summary').focus({ preventScroll: true });
-    }));
-    main.querySelectorAll('[data-join]').forEach((btn) => btn.addEventListener('click', async () => {
-      btn.disabled = true;
-      try {
-        const fresh = await api(`/api/talent/campaigns/${btn.dataset.join}/join`, { method: 'POST', body: '{}' });
-        const c = fresh.work.mine.find((x) => String(x.id) === btn.dataset.join);
-        renderTalent(fresh, btn.dataset.join);
-        toast(c ? `You joined ${c.name}. The BRXDGE team will be in touch.` : 'You joined the campaign.');
-      } catch (ex) { btn.disabled = false; toast(ex.message); }
-    }));
-    wirePw();
-    if (focusId) { const el = document.getElementById(`tc-${focusId}`); if (el) { el.scrollIntoView({ block: 'center' }); el.focus({ preventScroll: true }); } }
+    wirePw((at) => { T.passwordChangedAt = at; });
+    main.querySelector('[data-signout]').addEventListener('click', signOut);
+  }
+
+  // ----- Activity -----
+  function activityView(a) {
+    return `${pageHead('Activity', 'What happened on your account, newest first.')}
+      <section class="card ev-card"><ol class="evs">${talentEvents(a).map(evItem).join('')}</ol></section>`;
+  }
+
+  // ----- Summary -----
+  function summaryView(a) {
+    const { mine } = work(a);
+    const live = mine.filter((c) => LIVE.includes(c.status));
+    const done = mine.filter((c) => c.status === 'completed').length;
+    const sub = mine.reduce((n, c) => n + c.submitted, 0);
+    const appr = mine.reduce((n, c) => n + c.approved, 0);
+    const next = live.slice().sort(byDue)[0];
+    const nd = next ? ymd(next.deadline) : null;
+    const brands = new Map();
+    const brand = (name, logo) => {
+      const k = String(name || '').trim().toLowerCase();
+      if (!k) return null;
+      if (!brands.has(k)) brands.set(k, { name, logo: '', camps: 0, reports: 0 });
+      const b = brands.get(k); if (!b.logo && logo) b.logo = logo;
+      return b;
+    };
+    mine.forEach((c) => { const b = brand(c.brandName, c.brandLogo); if (b) b.camps++; });
+    a.campaigns.forEach((r) => { const b = brand(r.brandName, ''); if (b) b.reports++; });
+    const tile = (label, value, note) => `<div class="stat"><span>${label}</span><b class="disp">${value}</b><small>${note}</small></div>`;
+    return `${pageHead('Summary', 'Your work with BRXDGE so far.')}
+      <div class="stats">
+        ${tile('Campaigns', mine.length, `${live.length} live · ${done} done`)}
+        ${tile('Submitted', sub, sub === 1 ? 'piece of content' : 'pieces of content')}
+        ${tile('Approved', appr, sub ? `${Math.round(appr / sub * 100)}% of what you submitted` : 'Nothing submitted yet')}
+        ${tile('Next deadline', nd ? esc(nd.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })) : '—', next ? esc([next.name, due(next)[0].split(' · ')[1]].filter(Boolean).join(' · ')) : 'No live campaigns')}
+      </div>
+      <div class="grid2">
+        <div><section class="card">
+          <h2>By campaign</h2>
+          <p class="sub">Submitted and approved counts come from the BRXDGE team.</p>
+          ${mine.length ? `<div class="srows">${mine.map((c) => {
+            const [d, late] = due(c);
+            return `<div class="srow">
+              <span class="srow-c">${logoTag(c)}<span><b>${esc(c.name)}</b><small>${esc(c.brandName)}</small>${d ? `<small class="${late}">${esc(d.replace(/^Due /, ''))}</small>` : ''}</span></span>
+              <span class="cp-st ${esc(c.status)}">${esc(TST[c.status] || c.status)}</span>
+              <span class="num"><b>${c.submitted}</b><small>submitted</small></span>
+              <span class="num"><b>${c.approved}</b><small>approved</small></span>
+            </div>`;
+          }).join('')}</div>` : `<p class="empty">${a.status === 'approved' ? 'Your numbers fill in once you are on a campaign.' : 'Your numbers fill in once you are approved and on a campaign.'}</p>`}
+        </section></div>
+        <div><section class="card">
+          <h2>Brands</h2>
+          <p class="sub">Who you have worked with through BRXDGE.</p>
+          ${brands.size ? `<div class="list">${[...brands.values()].map((b) => `<div class="it brand-it"><span class="srow-c">${logoTag({ brandName: b.name, brandLogo: b.logo })}<b>${esc(b.name)}</b></span><small>${esc([b.camps ? plural(b.camps, 'campaign') : '', b.reports ? plural(b.reports, 'report') : ''].filter(Boolean).join(' · '))}</small></div>`).join('')}</div>` : '<p class="empty">No brands yet.</p>'}
+        </section></div>
+      </div>`;
+  }
+
+  function showTalent(opts = {}) {
+    const v = viewOf();
+    markView(v);
+    document.title = `${v ? PAGES[v] : 'Your account'} | BRXDGE`;
+    main.innerHTML = v === 'profile' ? profileView(T) : v === 'activity' ? activityView(T) : v === 'summary' ? summaryView(T) : overviewView(T);
+    if (v === 'profile') wireProfile();
+    else if (!v) wireOverview();
+    if (!v && welcome) { welcome = false; history.replaceState(null, '', '/account'); }
+    if (opts.moved) pageTop();
+    if (opts.focusId) { const el = document.getElementById(`tc-${opts.focusId}`); if (el) { el.scrollIntoView({ block: 'center' }); el.focus({ preventScroll: true }); } }
+  }
+  function startTalent(a) {
+    T = a;
+    header(a.name, a.email, TALENT_MENU);
+    showTalent();
+    window.addEventListener('hashchange', () => showTalent({ moved: true }));
   }
 
   /* ---------------- BRAND ----------------
@@ -234,21 +507,6 @@
      is. The brand approves each one or asks for changes, and opens the
      brand report linked to it. Reports shared directly are listed after. */
   const CST = { draft: 'Draft', active: 'Active', review: 'In review', wrapping: 'Wrapping up', completed: 'Completed' };
-  const DAY = 864e5;
-  // deadlines are plain dates (2027-01-30): read them as local days
-  const ymd = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || ''); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
-  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-  function due(c) {
-    const t = ymd(c.deadline);
-    if (!t) return ['', ''];
-    const day = t.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-    if (c.status === 'completed') return [`Final deadline ${day}`, ''];
-    const now = new Date(); now.setHours(0, 0, 0, 0);
-    const n = Math.round((t - now) / DAY);
-    if (n < 0) return [`Due ${day} · ${plural(-n, 'day')} overdue`, 'late'];
-    if (n === 0) return [`Due today, ${day}`, 'late'];
-    return [`Due ${day} · ${plural(n, 'day')} left`, n <= 5 ? 'late' : ''];
-  }
   const lastReview = (c) => (c.reviews.length ? c.reviews[c.reviews.length - 1] : null);
   const needsReview = (c) => c.status !== 'completed' && !lastReview(c);
   const bar = (label, n, y, cls) => `<div class="cp-pb"><span>${label}: <b>${y ? `${n} of ${y}` : n}</b></span><div class="cp-tr"><i class="${cls}" style="width:${y ? Math.min(100, Math.round(n / y * 100)) : 0}%"></i></div></div>`;
@@ -312,7 +570,7 @@
 
   function renderBrand(a, focusId) {
     const name = a.contactName || a.brandName;
-    header(name);
+    header(name, a.email, [{ label: 'Change password', icon: 'lock', act: () => { const f = $('#currentPassword'); f.closest('.card').scrollIntoView({ block: 'center' }); f.focus({ preventScroll: true }); } }]);
     document.title = `${a.brandName} | BRXDGE`;
     const order = (c) => (needsReview(c) ? 0 : (lastReview(c) || {}).state === 'changes' && c.status !== 'completed' ? 1 : c.status === 'completed' ? 3 : 2);
     const camps = a.campaigns.slice().sort((x, y) => order(x) - order(y) || (x.deadline || '9999').localeCompare(y.deadline || '9999') || x.name.localeCompare(y.name));
@@ -332,7 +590,7 @@
       ${camps.length ? `<h2 class="cp-sec">Campaigns <span>${camps.length}</span></h2><div class="cps">${camps.map((c) => campCard(c)).join('')}</div>`
         : `<section class="card" style="margin-top:28px"><h2>No campaigns yet</h2><p class="sub">Your BRXDGE manager shares each campaign here, so you can review the plan and follow it.</p></section>`}
       ${reports ? `<h2 class="cp-sec">${camps.length ? 'Other reports' : 'Reports'} <span>${a.reports.length}</span></h2>${reports}` : ''}
-      <div style="max-width:520px;margin-top:28px">${pwCard}</div>`;
+      <div style="max-width:520px;margin-top:28px">${pwCard(a.passwordChangedAt)}</div>`;
     main.querySelectorAll('[data-open]').forEach((btn) => btn.addEventListener('click', () => {
       const camp = btn.dataset.campReport ? a.campaigns.find((c) => String(c.id) === btn.dataset.campReport) : null;
       openReport(camp ? camp.report : a.reports.find((x) => x.id === btn.dataset.open));
@@ -383,7 +641,7 @@
     const intro = window.BrxIntro; // the BRXDGE workspace intro (intro.js)
     try {
       const me = await api(`/api/${session.kind}/me`);
-      session.kind === 'brand' ? renderBrand(me) : renderTalent(me);
+      session.kind === 'brand' ? renderBrand(me) : startTalent(me);
       if (intro) intro.done();
     } catch (e) {
       if (e.message === 'Signed out') return;

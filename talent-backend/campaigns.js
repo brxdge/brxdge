@@ -166,7 +166,7 @@ module.exports = function registerCampaigns(app, { db, requireAuth }) {
       if (creators.some((x) => x.ref === ref)) return;
       const name = nameFor(ref);
       if (!name) return;
-      creators.push({ ref, name, submitted: 0, approved: 0 });
+      creators.push({ ref, name, submitted: 0, approved: 0, addedAt: nowIso() });
       added++;
     });
     if (!added) return res.status(400).json({ error: 'Pick someone who isn\'t on this campaign yet.' });
@@ -196,6 +196,7 @@ module.exports = function registerCampaigns(app, { db, requireAuth }) {
       x.submitted = n;
       x.approved = Math.min(x.approved || 0, n);
     }
+    if ('approved' in b || 'submitted' in b) x.progressAt = nowIso(); // shown on the creator's Activity page
     q.setCreators.run(JSON.stringify(creators), nowIso(), c.id);
     res.json({ ok: true, creator: x });
   });
