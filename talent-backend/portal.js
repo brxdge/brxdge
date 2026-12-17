@@ -114,6 +114,46 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
   }
 
   // ---------- public shapes (never include passwordHash) ----------
+  const jsonList = (raw) => { try { const v = JSON.parse(raw || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
+  const LIVE_CAMPAIGN = ['active', 'review', 'wrapping'];
+  // a campaign's brand logo: its linked report's, or this brand's latest report's
+  function campaignLogo(c) {
+    const rep = c.reportId ? db.prepare(`SELECT brandLogo FROM campaign_reports WHERE id = ?`).get(c.reportId) : null;
+    if (rep && rep.brandLogo) return rep.brandLogo;
+    const prev = db.prepare(`SELECT brandLogo FROM campaign_reports WHERE lower(brandName) = lower(?) AND brandLogo IS NOT NULL AND brandLogo != '' ORDER BY updatedAt DESC LIMIT 1`).get(c.brandName);
+    return prev ? prev.brandLogo : '';
+  }
+  // The refs a talent login is known by on a campaign: their login
+  // ('a:<id>') and, once linked, their roster profile ('r:<talents.id>').
+  const talentRefs = (a) => new Set(['a:' + a.id, ...(a.talent_id ? ['r:' + a.talent_id] : [])]);
+
+  // Workspace campaigns for a talent login: the ones staff put them on
+  // (mine), and the live ones open to every creator that they could join
+  // (open, approved accounts only). Only what a creator needs: the brief,
+  // checklist, deadline and their own counts, never other creators' names.
+  function talentWork(a) {
+    const refs = talentRefs(a);
+    const mine = [], open = [];
+    db.prepare(`SELECT * FROM workspace_campaigns ORDER BY id DESC`).all().forEach((c) => {
+      const creators = jsonList(c.creators);
+      const me = creators.find((x) => refs.has(String(x.ref)));
+      if (!me && !(c.openToAll && LIVE_CAMPAIGN.includes(c.status) && a.status === 'approved')) return;
+      const item = {
+        id: c.id, name: c.name, brandName: c.brandName, brandLogo: campaignLogo(c), deadline: c.deadline, status: c.status,
+        platforms: jsonList(c.platforms), brief: c.brief, requirements: jsonList(c.requirements),
+        deliverables: c.deliverables, creatorCount: creators.length, openToAll: !!c.openToAll,
+      };
+      if (me) {
+        mine.push({
+          ...item, submitted: me.submitted || 0, approved: me.approved || 0,
+          joinedAt: me.joinedAt || null, addedAt: me.addedAt || null, progressAt: me.progressAt || null,
+        });
+      }
+      else open.push(item);
+    });
+    return { mine, open };
+  }
+
   function talentPublic(a) {
     let profile = null;
     if (a.talent_id) {
@@ -131,10 +171,10 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
       .map((r) => ({ title: r.title, brandName: r.brandName, updatedAt: r.updatedAt }));
     return {
       kind: 'talent', id: a.id, email: a.email, name: a.name, platform: a.platform, handle: a.handle,
-      niche: a.niche, status: a.status, createdAt: a.createdAt, profile, campaigns,
+      niche: a.niche, status: a.status, createdAt: a.createdAt, reviewedAt: a.reviewedAt || null,
+      passwordChangedAt: a.passwordChangedAt || null, profile, campaigns, work: talentWork(a),
     };
   }
-  const jsonList = (raw) => { try { const v = JSON.parse(raw || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
   const campaignIdsOf = (a) => jsonList(a.campaignIds).map(Number).filter(Number.isInteger);
   const REVIEW_STATES = ['approved', 'changes'];
 
@@ -148,7 +188,6 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
     const rosterName = db.prepare(`SELECT name FROM talents WHERE id = ?`);
     const accountName = db.prepare(`SELECT name FROM talent_accounts WHERE id = ?`);
     const reportById = db.prepare(`SELECT id, slug, passcode, title, brandName, brandLogo FROM campaign_reports WHERE id = ?`);
-    const logoFor = db.prepare(`SELECT brandLogo FROM campaign_reports WHERE lower(brandName) = lower(?) AND brandLogo IS NOT NULL AND brandLogo != '' ORDER BY updatedAt DESC LIMIT 1`);
     return rows.map((c) => {
       const creators = jsonList(c.creators).map((x) => {
         const ref = String(x.ref || '');
@@ -156,7 +195,7 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
         return { name: (row && row.name) || x.name || 'Creator', submitted: x.submitted || 0, approved: x.approved || 0 };
       });
       const rep = c.reportId ? reportById.get(c.reportId) : null;
-      const logo = (rep && rep.brandLogo) || (logoFor.get(c.brandName) || {}).brandLogo || '';
+      const logo = campaignLogo(c);
       const reviews = jsonList(c.brandReviews).filter((r) => REVIEW_STATES.includes(r.state))
         .map((r) => ({ state: r.state, note: r.note || '', by: r.by || '', mine: r.brandId === a.id, at: r.at }));
       return {
@@ -280,7 +319,7 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
     if (!row || row.expiresAt < Date.now()) return res.status(400).json({ error: 'This reset link has expired. Ask for a new one.' });
     const pwErr = checkPassword(req.body.password);
     if (pwErr) return res.status(400).json({ error: pwErr, field: 'password' });
-    db.prepare(`UPDATE ${table(row.kind)} SET passwordHash = ? WHERE id = ?`).run(bcrypt.hashSync(req.body.password, 12), row.accountId);
+    db.prepare(`UPDATE ${table(row.kind)} SET passwordHash = ?, passwordChangedAt = ? WHERE id = ?`).run(bcrypt.hashSync(req.body.password, 12), nowIso(), row.accountId);
     db.prepare(`DELETE FROM password_resets WHERE tokenHash = ?`).run(row.tokenHash);
     q.deleteAccountSessions.run(row.kind, row.accountId); // sign out everywhere
     res.json({ ok: true, kind: row.kind });
@@ -297,6 +336,26 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
     const niche = typeof b.niche === 'string' ? clean(b.niche, 80) : req.account.niche;
     db.prepare(`UPDATE talent_accounts SET name = ?, platform = ?, handle = ?, niche = ? WHERE id = ?`).run(name, platform, handle, niche, req.account.id);
     res.json(talentPublic(q.talentById.get(req.account.id)));
+  });
+
+  // A creator joins a campaign that's open to all. Only approved accounts,
+  // only while it's live. They're added like staff would add them (by
+  // roster profile once linked, else by login), and the team gets an email.
+  app.post('/api/talent/campaigns/:id/join', requirePortal('talent'), (req, res) => {
+    if (limited(req, 'join', 30, 15 * 60 * 1000)) return res.status(429).json({ error: 'Too many tries in a row. Try again in a few minutes.' });
+    const a = req.account;
+    if (a.status !== 'approved') return res.status(403).json({ error: 'You can join campaigns once your account is approved.' });
+    const c = db.prepare(`SELECT id, name, brandName, status, openToAll, creators FROM workspace_campaigns WHERE id = ?`).get(Number(req.params.id));
+    if (!c || !c.openToAll || !LIVE_CAMPAIGN.includes(c.status)) return res.status(404).json({ error: 'This campaign isn\'t open to join anymore.' });
+    const creators = jsonList(c.creators);
+    const refs = talentRefs(a);
+    if (!creators.some((x) => refs.has(String(x.ref)))) {
+      const ros = a.talent_id ? db.prepare(`SELECT id, name FROM talents WHERE id = ?`).get(a.talent_id) : null;
+      creators.push({ ref: ros ? 'r:' + ros.id : 'a:' + a.id, name: ros ? ros.name : a.name, submitted: 0, approved: 0, joinedAt: nowIso() });
+      db.prepare(`UPDATE workspace_campaigns SET creators = ?, updatedAt = ? WHERE id = ?`).run(JSON.stringify(creators), nowIso(), c.id);
+      notifyStaff(`${a.name} joined ${c.name}`, `${a.name} (${a.email}) joined the ${c.name} campaign for ${c.brandName}. It's open to all creators.\n\nSee who's on it in the Campaign Workspace under Campaigns: ${req.protocol}://${req.get('host')}/staff`);
+    }
+    res.json(talentPublic(q.talentById.get(a.id)));
   });
 
   // ======================= SIGNED-IN: BRAND =======================
@@ -334,7 +393,7 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
       if (!bcrypt.compareSync(String(currentPassword || ''), req.account.passwordHash)) return res.status(401).json({ error: 'Your current password isn\'t right.', field: 'currentPassword' });
       const pwErr = checkPassword(newPassword);
       if (pwErr) return res.status(400).json({ error: pwErr, field: 'newPassword' });
-      db.prepare(`UPDATE ${table(kind)} SET passwordHash = ? WHERE id = ?`).run(bcrypt.hashSync(newPassword, 12), req.account.id);
+      db.prepare(`UPDATE ${table(kind)} SET passwordHash = ?, passwordChangedAt = ? WHERE id = ?`).run(bcrypt.hashSync(newPassword, 12), nowIso(), req.account.id);
       // keep this device signed in, sign out every other one
       db.prepare(`DELETE FROM portal_sessions WHERE kind = ? AND accountId = ? AND tokenHash != ?`).run(kind, req.account.id, req.portalTokenHash);
       res.json({ ok: true });
@@ -398,9 +457,9 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
     if (linkErr) return res.status(400).json({ error: linkErr, field: 'talent_id' });
     const password = tempPassword();
     const info = db.prepare(`
-      INSERT INTO talent_accounts (email, passwordHash, name, platform, handle, niche, status, talent_id, createdAt)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(email, bcrypt.hashSync(password, 12), name, platform, handle, niche, status, talentId, nowIso());
+      INSERT INTO talent_accounts (email, passwordHash, name, platform, handle, niche, status, talent_id, createdAt, reviewedAt)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(email, bcrypt.hashSync(password, 12), name, platform, handle, niche, status, talentId, nowIso(), status === 'approved' ? nowIso() : null);
     res.json({ ok: true, id: Number(info.lastInsertRowid), password });
   });
 
@@ -425,12 +484,15 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
       if (!EMAIL_RE.test(email)) return res.status(400).json({ error: 'That email doesn\'t look right.', field: 'email' });
       if (q.talentByEmail.get(email)) return res.status(409).json({ error: 'There\'s already a talent login with this email.', field: 'email' });
     }
-    db.prepare(`UPDATE talent_accounts SET status = ?, talent_id = ?, name = ?, email = ?, platform = ?, handle = ?, niche = ? WHERE id = ?`)
-      .run(status, talentId, name, email, platform, handle, niche, a.id);
+    // reviewedAt: when the team approved or declined it (cleared if it's
+    // put back to pending), for the creator's Activity page
+    const reviewedAt = status === a.status ? (a.reviewedAt || null) : status === 'pending' ? null : nowIso();
+    db.prepare(`UPDATE talent_accounts SET status = ?, reviewedAt = ?, talent_id = ?, name = ?, email = ?, platform = ?, handle = ?, niche = ? WHERE id = ?`)
+      .run(status, reviewedAt, talentId, name, email, platform, handle, niche, a.id);
     let password;
     if (b.resetPassword) {
       password = tempPassword();
-      db.prepare(`UPDATE talent_accounts SET passwordHash = ? WHERE id = ?`).run(bcrypt.hashSync(password, 12), a.id);
+      db.prepare(`UPDATE talent_accounts SET passwordHash = ?, passwordChangedAt = ? WHERE id = ?`).run(bcrypt.hashSync(password, 12), nowIso(), a.id);
       q.deleteAccountSessions.run('talent', a.id);
     }
     if (status !== a.status && status === 'approved' && sendEmail) {
@@ -497,7 +559,7 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
     let password;
     if (b.resetPassword) {
       password = tempPassword();
-      db.prepare(`UPDATE brand_accounts SET passwordHash = ? WHERE id = ?`).run(bcrypt.hashSync(password, 12), a.id);
+      db.prepare(`UPDATE brand_accounts SET passwordHash = ?, passwordChangedAt = ? WHERE id = ?`).run(bcrypt.hashSync(password, 12), nowIso(), a.id);
       q.deleteAccountSessions.run('brand', a.id);
     }
     res.json({ ok: true, password });

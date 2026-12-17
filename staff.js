@@ -312,6 +312,7 @@
     D.campaigns.forEach((c) => {
       ev.push({ t: c.createdAt, html: `<b>${esc(c.name)}</b> campaign was added${c.createdBy ? ` by ${esc(c.createdBy)}` : ''}` });
       (c.brandReviews || []).forEach((r) => ev.push({ t: r.at, html: `<b>${esc(r.by)}</b> ${r.state === 'approved' ? 'approved' : 'asked for changes on'} <b>${esc(c.name)}</b>` }));
+      c.creators.forEach((x) => { if (x.joinedAt) ev.push({ t: x.joinedAt, html: `<b>${esc(crInfo(x).name)}</b> joined <b>${esc(c.name)}</b>` }); });
     });
     D.messages.slice(0, 20).forEach((m) => ev.push({ t: m.receivedAt, html: `<b>${esc(m.name)}</b> sent a message` }));
     const top = ev.filter((e) => ts(e.t)).sort((a, b) => ts(b.t) - ts(a.t)).slice(0, 6);
@@ -494,10 +495,14 @@
     if (!c) return closeDrawer();
     const a = c.acc, r = c.ros;
     const kitLinks = `<div class="linkrow">${r && !r.hidden ? `<a href="/?talent=${encodeURIComponent(r.slug)}" target="_blank" rel="noopener">View on site ${ico('ext')}</a>` : ''}</div>`;
+    const camps = creatorCamps(c);
+    const campSec = `<div class="dsec"><h4>Campaigns <span class="cnt">${camps.length}</span></h4>${camps.length
+      ? `<div class="crs">${camps.map((x) => `<div class="crow"><div class="info"><button type="button" class="nm" data-camp="${x.c.id}">${esc(x.c.name)}</button><small>${esc([x.c.brandName, `${x.me.submitted || 0} submitted`, `${x.me.approved || 0} approved`].join(' · '))}</small></div>${cchip(x.c.status)}</div>`).join('')}</div>`
+      : '<p class="muted" style="font-size:14px">Not on any campaign yet. Add them from a campaign’s Creators section.</p>'}</div>`;
     const socials = r && r.socials.length ? `<div class="dsec"><h4>Platforms</h4><dl class="facts">${r.socials.map((s) => `<dt>${esc(s.platform || 'Link')}</dt><dd>${safeUrl(s.url) ? `<a href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener">${esc(s.followers || 'Open profile')}</a>` : esc(s.followers || '—')}</dd>`).join('')}</dl></div>` : '';
     if (!a) {
       showDrawer(drawerHtml(esc(r.name), esc(r.niche || 'Roster profile'),
-        `<div class="dsec"><div class="chips" style="margin-bottom:14px">${chip('nologin')}<span class="ch n">${r.hidden ? 'Hidden from site' : 'On the public site'}</span></div><dl class="facts"><dt>Reach</dt><dd>${fmtNum(reach(r))}</dd><dt>Email on file</dt><dd>${esc(r.email || '—')}</dd></dl>${kitLinks}</div>${socials}
+        `<div class="dsec"><div class="chips" style="margin-bottom:14px">${chip('nologin')}<span class="ch n">${r.hidden ? 'Hidden from site' : 'On the public site'}</span></div><dl class="facts"><dt>Reach</dt><dd>${fmtNum(reach(r))}</dd><dt>Email on file</dt><dd>${esc(r.email || '—')}</dd></dl>${kitLinks}</div>${campSec}${socials}
          <div class="dsec"><h4>Account</h4><p class="muted" style="font-size:14px">${esc(firstName(r.name))} has a media kit but no login yet. Give them one so they can see their media kit and campaigns.</p></div>`,
         `<button class="btn dk" type="button" data-act="creator-add" data-roster="${esc(r.id)}">Give ${esc(firstName(r.name))} a login</button>`,
         av(r.name, r.photo, 'xl')));
@@ -512,6 +517,7 @@
     showDrawer(drawerHtml(esc(a.name), esc(a.email),
       `<div class="dsec"><div class="chips" style="margin-bottom:14px">${chip(a.status)}</div>
         <dl class="facts"><dt>Platform</dt><dd>${esc(a.platform || '—')}</dd><dt>Handle or link</dt><dd>${handleUrl ? `<a href="${esc(handleUrl)}" target="_blank" rel="noopener">${esc(a.handle)}</a>` : esc(a.handle || '—')}</dd><dt>Niche</dt><dd>${esc(a.niche || '—')}</dd><dt>Joined</dt><dd>${esc(date(a.createdAt))}</dd><dt>Last sign-in</dt><dd>${a.lastLoginAt ? esc(ago(a.lastLoginAt)) : 'Never'}</dd></dl></div>
+       ${campSec}
        <div class="dsec"><h4>Media kit</h4>
         <div class="fl"><label for="linkSel">Roster profile</label><select id="linkSel" data-act="link" data-id="${a.id}"><option value="">Not linked</option>${options.map((x) => `<option value="${esc(x.id)}" ${x.id === a.talent_id ? 'selected' : ''}>${esc(x.name)}${x.hidden ? ' (hidden)' : ''}</option>`).join('')}</select><div class="hint">Linking shows their media kit in their account.</div></div>
         ${r ? kitLinks : ''}</div>
@@ -664,6 +670,11 @@
     return { name: a ? a.name : x.name, photo: '', sub: a ? [a.handle, a.platform].filter(Boolean).join(' · ') : 'Login removed', key: a ? 'a' + a.id : '' };
   }
   const crRef = (c) => (c.ros ? 'r:' + c.ros.id : 'a:' + c.acc.id);
+  // the campaigns a creator is on, by their login or their roster profile
+  function creatorCamps(c) {
+    const refs = new Set([c.acc ? 'a:' + c.acc.id : '', c.ros ? 'r:' + c.ros.id : ''].filter(Boolean));
+    return D.campaigns.map((x) => ({ c: x, me: x.creators.find((y) => refs.has(y.ref)) })).filter((x) => x.me);
+  }
 
   function campList() {
     const q = ui.cq.trim().toLowerCase();
@@ -692,7 +703,7 @@
     return `<tr class="click" data-camp="${c.id}" tabindex="0">
       <td class="lead"><b class="cn">${esc(c.name)}</b><small class="muted"><span class="cbr">${esc(c.brandName)} · </span>${esc(c.platforms.join(' · ') || 'No platforms yet')}</small></td>
       <td data-l="Brand"><span class="who">${blogo(c.brandName)}<span>${esc(c.brandName)}</span></span></td>
-      <td data-l="Creators">${c.creators.length}</td>
+      <td data-l="Creators">${c.creators.length}${c.openToAll ? '<small class="muted">Open to all</small>' : ''}</td>
       <td data-l="Submissions">${pbar(t.s, y, '')}</td>
       <td data-l="Approvals">${pbar(t.a, y, 'g')}</td>
       <td data-l="Deadline">${c.deadline ? `<b class="dd">${esc(fmtDay(c.deadline))}</b><small class="${late}">${due}</small>` : '<span class="muted">—</span>'}</td>
@@ -709,7 +720,7 @@
       <div class="who">${blogo(c.brandName, '')}<div><h3>${esc(c.name)}</h3><small>${esc([c.brandName, c.platforms.join(', ')].filter(Boolean).join(' · '))}</small></div></div>
       ${reviewMark(c)}
       <div class="pbs">${pbar(t.s, y, '', 'Submitted')}${pbar(t.a, y, 'g', 'Approved')}</div>
-      <div class="nums"><div><b>${c.creators.length}</b>Creators</div><div><b>${y || '—'}</b>Deliverables</div><div><b>${esc(c.owner || '—')}</b>Owner</div></div>
+      <div class="nums"><div><b>${c.creators.length}</b>${c.openToAll ? 'Open to all' : 'Creators'}</div><div><b>${y || '—'}</b>Deliverables</div><div><b>${esc(c.owner || '—')}</b>Owner</div></div>
       ${cast ? `<div class="cast">${cast}${c.creators.length > 6 ? `<small>+${c.creators.length - 6} more</small>` : ''}</div>` : ''}
     </article>`;
   }
@@ -726,7 +737,7 @@
     const crs = c.creators.map((x) => {
       const i = crInfo(x);
       const stp = (k, label) => `<span class="stp"><small>${label}</small><span><button type="button" data-act="camp-count" data-id="${c.id}" data-ref="${esc(x.ref)}" data-k="${k}" data-d="-1" aria-label="${label}: one less for ${esc(i.name)}" ${x[k] ? '' : 'disabled'}>−</button><b>${x[k] || 0}</b><button type="button" data-act="camp-count" data-id="${c.id}" data-ref="${esc(x.ref)}" data-k="${k}" data-d="1" aria-label="${label}: one more for ${esc(i.name)}">+</button></span></span>`;
-      return `<div class="crow">${av(i.name, i.photo)}<div class="info">${i.key ? `<button type="button" class="nm" data-open="${i.key}">${esc(i.name)}</button>` : `<b>${esc(i.name)}</b>`}<small>${esc(i.sub || '')}</small></div>${stp('submitted', 'Submitted')}${stp('approved', 'Approved')}<button class="rm" type="button" data-act="camp-unassign" data-id="${c.id}" data-ref="${esc(x.ref)}" aria-label="Take ${esc(i.name)} off this campaign">${ico('x')}</button></div>`;
+      return `<div class="crow">${av(i.name, i.photo)}<div class="info">${i.key ? `<button type="button" class="nm" data-open="${i.key}">${esc(i.name)}</button>` : `<b>${esc(i.name)}</b>`}<small>${esc([i.sub, x.joinedAt ? `joined ${ago(x.joinedAt)}` : ''].filter(Boolean).join(' · '))}</small></div>${stp('submitted', 'Submitted')}${stp('approved', 'Approved')}<button class="rm" type="button" data-act="camp-unassign" data-id="${c.id}" data-ref="${esc(x.ref)}" aria-label="Take ${esc(i.name)} off this campaign">${ico('x')}</button></div>`;
     }).join('');
     const reports = D.reports.slice().sort((a, b) => (sameName(b.brandName, c.brandName) - sameName(a.brandName, c.brandName)) || (a.title || '').localeCompare(b.title || ''));
     const shared = campBrands(c);
@@ -759,8 +770,9 @@
        <div class="dsec"><h4>Brief</h4>${c.brief ? `<p class="brief">${esc(c.brief)}</p>` : '<p class="muted" style="font-size:14px">No brief yet. Add one with Edit details.</p>'}</div>
        <div class="dsec"><h4>Review checklist</h4>${c.requirements.length ? `<ul class="check">${c.requirements.map((r) => `<li>${ico('ok')}<span>${esc(r)}</span></li>`).join('')}</ul>` : '<p class="muted" style="font-size:14px">No checklist yet. Add one with Edit details.</p>'}</div>
        <div class="dsec"><h4>Creators <span class="cnt">${c.creators.length}</span></h4>
-        ${crs ? `<div class="crs">${crs}</div>` : '<p class="muted" style="font-size:14px">No one is on this campaign yet.</p>'}
-        ${pool.length ? `<div class="fl assign"><label for="assignSel">Add a creator</label><select id="assignSel" data-id="${c.id}"><option value="">Choose someone from the roster</option>${pool.map((p) => `<option value="${esc(p.ref)}">${esc(p.name)}</option>`).join('')}</select></div>` : ''}
+        ${c.openToAll ? `<div class="openrow">${ico('cr')}<span><b>Open to all creators</b><small>${c.status === 'draft' ? 'Approved creators see it and can join once it’s out of Draft.' : c.status === 'completed' ? 'It’s finished, so no one new can join.' : 'Every approved creator sees it in their account and can join.'}</small></span><button class="btn sm" type="button" data-act="camp-openall" data-id="${c.id}" data-v="0">Make invite-only</button></div>` : ''}
+        ${crs ? `<div class="crs">${crs}</div>` : `<p class="muted" style="font-size:14px">${c.openToAll ? 'No one has joined yet.' : 'No one is on this campaign yet.'}</p>`}
+        ${pool.length || !c.openToAll ? `<div class="fl assign"><label for="assignSel">Add a creator</label><select id="assignSel" data-id="${c.id}"><option value="">Choose a creator</option>${c.openToAll ? '' : '<option value="open">Open to all creators</option>'}${pool.length ? `<optgroup label="Creators">${pool.map((p) => `<option value="${esc(p.ref)}">${esc(p.name)}</option>`).join('')}</optgroup>` : ''}</select></div>` : ''}
        </div>
        <div class="dsec"><h4>Brand report</h4>${rep
         ? `<div class="crs"><div class="crow">${logo(rep, 's')}<div class="info"><b>${esc(rep.title || rep.brandName)}</b><small>${esc(`${location.host}/${rep.slug}-report`)}</small></div><button class="btn sm" type="button" data-act="report-open" data-id="${esc(rep.id)}">Open</button><button class="btn sm" type="button" data-act="camp-unlink" data-id="${c.id}">Unlink</button></div></div>`
@@ -1099,6 +1111,13 @@
         toast(`${name} taken off the campaign`); await refresh();
       });
     },
+    async 'camp-openall'(t) {
+      const on = t.dataset.v === '1';
+      await busy(t, async () => {
+        await api(`/api/staff/campaigns/${t.dataset.id}`, { method: 'POST', body: { openToAll: on } });
+        toast(on ? 'Open to all creators' : 'Invite-only now. Creators already on it stay on it.'); await refresh();
+      });
+    },
     async 'camp-unshare'(t) {
       const b = D.brands.find((x) => x.id === Number(t.dataset.b));
       await busy(t, async () => {
@@ -1270,7 +1289,10 @@
       if (!t.value) return;
       t.disabled = true;
       try {
-        if (t.id === 'assignSel') {
+        if (t.id === 'assignSel' && t.value === 'open') {
+          await api(`/api/staff/campaigns/${t.dataset.id}`, { method: 'POST', body: { openToAll: true } });
+          toast('Open to all creators. Approved creators can join from their account.');
+        } else if (t.id === 'assignSel') {
           await api(`/api/staff/campaigns/${t.dataset.id}/creators`, { method: 'POST', body: { refs: [t.value] } });
           toast(`${t.selectedOptions[0].textContent} added to the campaign`);
         } else if (t.id === 'shareSel') {
