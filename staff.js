@@ -223,12 +223,12 @@
         <article class="cc ${b.active ? '' : 'off'}">
           <div class="tp"><div class="who">${av(b.brandName, '', 'l sq')}<div><h3>${esc(b.brandName)}</h3><small>${esc(b.contactName || 'No contact name')}</small></div></div>${b.active ? '<span class="ch g">Active</span>' : '<span class="ch n">Turned off</span>'}</div>
           <div class="meta">${esc(b.email)}</div>
-          <div class="nums"><div><b>${b.reportIds.length}</b>${b.reportIds.length === 1 ? 'Report' : 'Reports'}</div><div><b>${b.lastLoginAt ? esc(date(b.lastLoginAt, false)) : '—'}</b>Last sign-in</div><div><b>${esc(date(b.createdAt, false))}</b>Added</div></div>
+          <div class="nums"><div><b>${bCamps(b).length}</b>${bCamps(b).length === 1 ? 'Campaign' : 'Campaigns'}</div><div><b>${b.lastLoginAt ? esc(date(b.lastLoginAt, false)) : '—'}</b>Last sign-in</div><div><b>${esc(date(b.createdAt, false))}</b>Added</div></div>
           <div class="acts"><button class="btn sm" type="button" data-act="brand-edit" data-id="${b.id}">Edit</button><button class="btn sm" type="button" data-act="brand-pw" data-id="${b.id}">New password</button><button class="btn sm" type="button" data-act="brand-toggle" data-id="${b.id}">${b.active ? 'Turn off' : 'Turn on'}</button></div>
         </article>`).join('');
-      return hello('Brands', ui.q ? `Results for “${esc(ui.q)}”` : 'Logins brand partners use to open their campaign reports, without the passcode.', btnAdd('brand-dk'))
+      return hello('Brands', ui.q ? `Results for “${esc(ui.q)}”` : 'Logins brand partners use to review their campaigns and open their reports, without a passcode.', btnAdd('brand-dk'))
         + filters('brands', [['all', 'All', list.length], ['active', 'Active', list.filter((b) => b.active).length], ['off', 'Turned off', list.filter((b) => !b.active).length]])
-        + (shown.length ? `<div class="cgrid">${cards}</div>` : `<section class="card">${empty('No brand logins here', D.brands.length ? 'Nothing matches this view.' : 'Add a login so a brand can open its reports.', 'br')}</section>`);
+        + (shown.length ? `<div class="cgrid">${cards}</div>` : `<section class="card">${empty('No brand logins here', D.brands.length ? 'Nothing matches this view.' : 'Add a login so a brand can review its campaigns.', 'br')}</section>`);
     },
 
     campaigns() {
@@ -246,7 +246,7 @@
     reports() {
       const list = D.reports.filter(rMatch).sort((a, b) => ts(b.updatedAt) - ts(a.updatedAt));
       const cards = list.map((r) => {
-        const logins = D.brands.filter((b) => b.reportIds.includes(r.id)).length;
+        const logins = D.brands.filter((b) => bReportIds(b).includes(r.id)).length;
         const camp = D.campaigns.find((c) => c.reportId === r.id);
         const more = r.creators.length - 6;
         return `
@@ -309,7 +309,10 @@
     });
     D.brands.forEach((b) => { if (b.lastLoginAt) ev.push({ t: b.lastLoginAt, html: `<b>${esc(b.contactName || b.email)}</b> from ${esc(b.brandName)} signed in` }); });
     D.reports.forEach((r) => ev.push({ t: r.updatedAt, html: `<b>${esc(r.title || r.brandName)}</b> report was updated` }));
-    D.campaigns.forEach((c) => ev.push({ t: c.createdAt, html: `<b>${esc(c.name)}</b> campaign was added${c.createdBy ? ` by ${esc(c.createdBy)}` : ''}` }));
+    D.campaigns.forEach((c) => {
+      ev.push({ t: c.createdAt, html: `<b>${esc(c.name)}</b> campaign was added${c.createdBy ? ` by ${esc(c.createdBy)}` : ''}` });
+      (c.brandReviews || []).forEach((r) => ev.push({ t: r.at, html: `<b>${esc(r.by)}</b> ${r.state === 'approved' ? 'approved' : 'asked for changes on'} <b>${esc(c.name)}</b>` }));
+    });
     D.messages.slice(0, 20).forEach((m) => ev.push({ t: m.receivedAt, html: `<b>${esc(m.name)}</b> sent a message` }));
     const top = ev.filter((e) => ts(e.t)).sort((a, b) => ts(b.t) - ts(a.t)).slice(0, 6);
     if (!top.length) return empty('Nothing yet', 'Sign-ups, sign-ins, campaigns and report updates show up here.', 'ov');
@@ -339,8 +342,10 @@
   function bell() {
     const seen = seenAt();
     const newMsgs = D.messages.filter((m) => ts(m.receivedAt) > seen);
-    $('#bdot').hidden = !(D.pending.length || newMsgs.length);
+    const asks = changesAsked();
+    $('#bdot').hidden = !(D.pending.length || newMsgs.length || asks.length);
     const items = [
+      ...asks.map(({ c, r }) => ({ t: r.at, html: `<button type="button" class="it new" data-camp="${c.id}"><b>${esc(r.by)}</b> asked for changes on ${esc(c.name)}<small>${esc(ago(r.at))}</small></button>` })),
       ...D.pending.map((a) => ({ t: a.createdAt, html: `<button type="button" class="it new" data-open="a${a.id}"><b>${esc(a.name)}</b> is waiting for review<small>Signed up ${esc(ago(a.createdAt))}</small></button>` })),
       ...newMsgs.slice(0, 8).map((m) => ({ t: m.receivedAt, html: `<button type="button" class="it new" data-page="inbox"><b>${esc(m.name)}</b> sent a message<small>${esc(ago(m.receivedAt))}</small></button>` })),
     ].sort((a, b) => ts(b.t) - ts(a.t));
@@ -390,7 +395,7 @@
     const a = dr.contains(document.activeElement) ? document.activeElement : lastDrFocus;
     let key = null;
     if (a && dr.contains(a)) {
-      if (a.dataset && a.dataset.act) key = `[data-act="${a.dataset.act}"]` + ['id', 'ref', 'k', 'd', 's'].map((k) => (a.dataset[k] != null ? `[data-${k}="${CSS.escape(a.dataset[k])}"]` : '')).join('');
+      if (a.dataset && a.dataset.act) key = `[data-act="${a.dataset.act}"]` + ['id', 'ref', 'k', 'd', 's', 'b'].map((k) => (a.dataset[k] != null ? `[data-${k}="${CSS.escape(a.dataset[k])}"]` : '')).join('');
       else if (a.id) key = '#' + CSS.escape(a.id);
     }
     redrawing = true;
@@ -556,33 +561,42 @@
     return PLATFORMS.find((x) => x.toLowerCase() === p) || 'Other';
   }
 
-  /* ---- brand login: add or edit ---- */
+  /* ---- brand login: add or edit ----
+     A brand login sees the campaigns ticked here (and opens the brand report
+     linked to each). Reports shared directly, from before campaigns or from
+     Add brand report, are listed under them so they can be taken away. */
   function brandDrawer(id, d = {}) {
     const b = id ? D.brands.find((x) => x.id === id) : null;
     if (id && !b) return closeDrawer();
-    const picks = D.reports.length
-      ? `<div class="picks">${D.reports.map((r) => `<label class="chk"><input type="checkbox" name="reportIds" value="${esc(r.id)}" ${b && b.reportIds.includes(r.id) ? 'checked' : ''}><span>${esc(r.title || 'Untitled report')}<small>${esc(r.brandName)}</small></span></label>`).join('')}</div>`
-      : `<p class="muted" style="font-size:14px">No brand reports yet. Make one in the admin site first, then tick it here.</p>`;
-    showDrawer(drawerHtml(b ? esc(b.brandName) : 'Add a brand login', b ? esc(b.email) : 'The brand can open the reports you tick, without the passcode.',
+    const bn = b ? b.brandName : d.brandName || '';
+    const done = (c) => (c.status === 'completed' ? 1 : 0);
+    const camps = D.campaigns.slice().sort((x, y) => (sameName(y.brandName, bn) - sameName(x.brandName, bn)) || (done(x) - done(y)) || (x.deadline || '9999').localeCompare(y.deadline || '9999') || x.name.localeCompare(y.name));
+    const ticked = (c) => (b ? (b.campaignIds || []).includes(c.id) : Number(d.campaign) === c.id);
+    const picks = camps.length
+      ? `<div class="picks">${camps.map((c) => `<label class="chk"><input type="checkbox" name="campaignIds" value="${c.id}" ${ticked(c) ? 'checked' : ''}><span>${esc(c.name)}<small>${esc([c.brandName, CST[c.status] ? CST[c.status][0] : '', c.deadline ? `due ${fmtDay(c.deadline)}` : '', c.reportId ? 'has a report' : ''].filter(Boolean).join(' · '))}</small></span></label>`).join('')}</div>`
+      : `<p class="muted" style="font-size:14px">No campaigns yet. Add one on the Campaigns page, then tick it here.</p>`;
+    const direct = b ? D.reports.filter((r) => b.reportIds.includes(r.id)) : [];
+    showDrawer(drawerHtml(b ? esc(b.brandName) : 'Add a brand login', b ? esc(b.email) : 'They sign in to review the campaigns you tick and open their reports.',
       `<form class="form" id="brandForm" data-id="${b ? b.id : ''}" novalidate><div class="ferr" hidden></div>
-        ${fl('brandName', 'Brand name', inp('brandName', 'text', b ? b.brandName : d.brandName || '', 'autocomplete="off"'))}
+        ${fl('brandName', 'Brand name', inp('brandName', 'text', bn, 'autocomplete="off"'))}
         ${fl('contactName', 'Contact name', inp('contactName', 'text', b ? b.contactName : '', 'autocomplete="off"'), ' <small>optional</small>')}
         ${fl('email', 'Contact email', inp('email', 'email', b ? b.email : '', 'autocomplete="off" autocapitalize="none" spellcheck="false"'))}
-        <div class="fl"><span class="lb">Reports they can open</span>${picks}</div>
+        <div class="fl"><span class="lb">Campaigns they can see</span>${picks}<div class="hint">They see the brief, checklist, creators and progress, approve it or ask for changes, and open its brand report if it has one.</div></div>
+        ${direct.length ? `<div class="fl"><span class="lb">Reports shared directly</span><div class="picks">${direct.map((r) => `<label class="chk"><input type="checkbox" name="reportIds" value="${esc(r.id)}" checked><span>${esc(r.title || 'Untitled report')}<small>${esc(r.brandName)}</small></span></label>`).join('')}</div><div class="hint">Untick a report to stop sharing it.</div></div>` : ''}
        </form>`,
       `${b ? `<span class="sp"><button class="btn bad" type="button" data-act="brand-delete" data-id="${b.id}">Delete login</button></span>` : ''}<button class="btn" type="button" data-act="close">Cancel</button><button class="btn dk" type="submit" form="brandForm">${b ? 'Save' : 'Create login'}</button>`,
       b ? av(b.brandName, '', 'xl sq') : ''), !b);
     if (!b) {
-      // while adding, tick the reports for the brand typed (until someone ticks by hand)
+      // while adding, tick the campaigns for the brand typed (until someone ticks by hand)
       const form = $('#brandForm');
       let touched = false;
-      form.addEventListener('change', (e) => { if (e.target.name === 'reportIds') touched = true; });
+      form.addEventListener('change', (e) => { if (e.target.name === 'campaignIds') touched = true; });
       const autoTick = () => {
         if (touched) return;
         const n = form.elements.brandName.value.trim().toLowerCase();
-        form.querySelectorAll('input[name=reportIds]').forEach((cb) => {
-          const r = D.reports.find((x) => x.id === cb.value);
-          cb.checked = !!n && !!r && r.brandName.trim().toLowerCase() === n;
+        form.querySelectorAll('input[name=campaignIds]').forEach((cb) => {
+          const c = campById(cb.value);
+          cb.checked = (!!n && !!c && c.brandName.trim().toLowerCase() === n) || Number(d.campaign) === Number(cb.value);
         });
       };
       form.elements.brandName.addEventListener('input', autoTick);
@@ -604,6 +618,23 @@
   const campText = (c) => [c.name, c.brandName, c.approver, c.owner, ...c.platforms].join(' ').toLowerCase();
   const cTot = (c) => c.creators.reduce((t, x) => ({ s: t.s + (x.submitted || 0), a: t.a + (x.approved || 0) }), { s: 0, a: 0 });
   const sameName = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+  // brand logins see the campaigns ticked for them (campaignIds), and approve
+  // each one or ask for changes from their account page (brandReviews)
+  const bCamps = (b) => (b.campaignIds || []).map(campById).filter(Boolean);
+  const campBrands = (c) => D.brands.filter((b) => (b.campaignIds || []).includes(c.id));
+  const lastReview = (c) => { const r = c.brandReviews || []; return r.length ? r[r.length - 1] : null; };
+  // every report a brand login can open: shared directly, or linked to a campaign it can see
+  const bReportIds = (b) => [...new Set([...b.reportIds, ...bCamps(b).map((c) => c.reportId).filter(Boolean)])];
+  // campaigns where the brand's latest answer is "change this" (last 30 days)
+  const changesAsked = () => D.campaigns.map((c) => ({ c, r: lastReview(c) }))
+    .filter(({ c, r }) => r && r.state === 'changes' && c.status !== 'completed' && Date.now() - ts(r.at) < 30 * DAY);
+  function reviewMark(c) {
+    const r = lastReview(c);
+    if (r && r.state === 'approved') return `<span class="rvm g">${ico('ok')}Brand approved</span>`;
+    if (r && r.state === 'changes') return '<span class="rvm a">Brand wants changes</span>';
+    if (campBrands(c).length && c.status !== 'completed') return '<span class="rvm">Waiting for brand</span>';
+    return '';
+  }
   // deadlines are plain dates (2027-01-30): read them as local days, not UTC
   function ymd(d) { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || ''); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; }
   const fmtDay = (d, year = true) => { const t = ymd(d); return t ? t.toLocaleDateString('en-US', year ? { month: 'short', day: 'numeric', year: 'numeric' } : { month: 'short', day: 'numeric' }) : '—'; };
@@ -665,7 +696,7 @@
       <td data-l="Submissions">${pbar(t.s, y, '')}</td>
       <td data-l="Approvals">${pbar(t.a, y, 'g')}</td>
       <td data-l="Deadline">${c.deadline ? `<b class="dd">${esc(fmtDay(c.deadline))}</b><small class="${late}">${due}</small>` : '<span class="muted">—</span>'}</td>
-      <td data-l="Status">${cchip(c.status)}</td>
+      <td data-l="Status">${cchip(c.status)}${reviewMark(c)}</td>
       <td class="lead"><div class="acts"><button class="more" type="button" data-act="camp-menu" data-id="${c.id}" aria-label="More for ${esc(c.name)}" aria-haspopup="menu" aria-expanded="false">${ico('mo')}</button></div></td>
     </tr>`;
   }
@@ -676,6 +707,7 @@
     return `<article class="cc click" data-camp="${c.id}" tabindex="0" role="button" aria-label="Open ${esc(c.name)}">
       <div class="tp">${cchip(c.status)}<small class="${late || 'muted'}" style="font-size:13px">${c.deadline ? `${esc(fmtDay(c.deadline, false))} · ${due}` : due}</small></div>
       <div class="who">${blogo(c.brandName, '')}<div><h3>${esc(c.name)}</h3><small>${esc([c.brandName, c.platforms.join(', ')].filter(Boolean).join(' · '))}</small></div></div>
+      ${reviewMark(c)}
       <div class="pbs">${pbar(t.s, y, '', 'Submitted')}${pbar(t.a, y, 'g', 'Approved')}</div>
       <div class="nums"><div><b>${c.creators.length}</b>Creators</div><div><b>${y || '—'}</b>Deliverables</div><div><b>${esc(c.owner || '—')}</b>Owner</div></div>
       ${cast ? `<div class="cast">${cast}${c.creators.length > 6 ? `<small>+${c.creators.length - 6} more</small>` : ''}</div>` : ''}
@@ -697,9 +729,24 @@
       return `<div class="crow">${av(i.name, i.photo)}<div class="info">${i.key ? `<button type="button" class="nm" data-open="${i.key}">${esc(i.name)}</button>` : `<b>${esc(i.name)}</b>`}<small>${esc(i.sub || '')}</small></div>${stp('submitted', 'Submitted')}${stp('approved', 'Approved')}<button class="rm" type="button" data-act="camp-unassign" data-id="${c.id}" data-ref="${esc(x.ref)}" aria-label="Take ${esc(i.name)} off this campaign">${ico('x')}</button></div>`;
     }).join('');
     const reports = D.reports.slice().sort((a, b) => (sameName(b.brandName, c.brandName) - sameName(a.brandName, c.brandName)) || (a.title || '').localeCompare(b.title || ''));
+    const shared = campBrands(c);
+    const others = D.brands.filter((b) => !shared.includes(b)).sort((a, b) => (sameName(b.brandName, c.brandName) - sameName(a.brandName, c.brandName)) || a.brandName.localeCompare(b.brandName));
+    const revs = (c.brandReviews || []).slice().reverse();
+    const rv = (r) => `<div class="rv ${r.state === 'approved' ? 'g' : 'a'}"><span><b>${r.state === 'approved' ? 'Approved' : 'Asked for changes'}</b> · ${esc(r.by)}</span><small>${esc(date(r.at))}</small>${r.note ? `<p>${esc(r.note)}</p>` : ''}</div>`;
+    const review = `<div class="dsec"><h4>Brand review</h4>
+        ${revs.length ? rv(revs[0]) : `<p class="muted" style="font-size:14px">${shared.length
+          ? (c.status === 'completed' ? 'The brand didn’t answer before it finished.' : 'Waiting for the brand. They see the plan in their brand login, and can approve it or ask for changes.')
+          : 'Share it with a brand login below. They see the brief, checklist, creators and progress, and can approve it or ask for changes.'}</p>`}
+        ${revs.length > 1 ? `<details class="rvold"><summary>Earlier answers (${revs.length - 1})</summary>${revs.slice(1).map(rv).join('')}</details>` : ''}
+        <p class="lb2">Brand logins that can see it</p>
+        ${shared.length ? `<div class="crs">${shared.map((b) => `<div class="crow">${av(b.brandName, '', 'sq')}<div class="info"><b>${esc(b.brandName)}</b><small>${esc([b.contactName, b.email, b.active ? '' : 'turned off'].filter(Boolean).join(' · '))}</small></div><button class="rm" type="button" data-act="camp-unshare" data-id="${c.id}" data-b="${b.id}" aria-label="Stop sharing with ${esc(b.contactName || b.email)} at ${esc(b.brandName)}">${ico('x')}</button></div>`).join('')}</div>` : '<p class="muted" style="font-size:14px">None yet.</p>'}
+        ${others.length ? `<div class="fl assign"><label for="shareSel">Share with a brand login</label><select id="shareSel" data-id="${c.id}"><option value="">Choose a brand login</option>${others.map((b) => `<option value="${b.id}">${esc(b.brandName)} · ${esc(b.contactName || b.email)}${b.active ? '' : ' (turned off)'}</option>`).join('')}</select></div>` : ''}
+        ${D.brands.some((b) => sameName(b.brandName, c.brandName)) ? '' : `<div class="linkrow"><button class="lnk" type="button" data-act="brand-add" data-brand="${esc(c.brandName)}" data-campaign="${c.id}">Add a brand login for ${esc(c.brandName)} ${ico('ar')}</button></div>`}
+       </div>`;
     showDrawer(drawerHtml(esc(c.name), `${esc(c.brandName)}${c.approver ? ` · Approver: ${esc(c.approver)}` : ''}`,
       `<div class="dsec"><h4>Status</h4><div class="seg" role="group" aria-label="Status">${Object.keys(CST).map((s) => `<button type="button" class="${c.status === s ? 'on' : ''}" data-act="camp-status" data-id="${c.id}" data-s="${s}" aria-pressed="${c.status === s}">${CST[s][0]}</button>`).join('')}</div></div>
        <div class="dsec"><div class="pgrid">${pbar(t.s, y, '', 'Submitted')}${pbar(t.a, y, 'g', 'Approved')}</div>${y ? '' : '<p class="note">Set the total deliverables in Edit details to see progress.</p>'}</div>
+       ${review}
        <div class="dsec"><h4>Details</h4><dl class="facts">
         <dt>Brand / client</dt><dd>${esc(c.brandName)}</dd>
         <dt>Client approver</dt><dd>${esc(c.approver || '—')}</dd>
@@ -799,9 +846,13 @@
     const creators = roster.length
       ? `<div class="picks">${roster.map((r) => `<label class="chk cpick"><input type="checkbox" name="creatorIds" value="${esc(r.id)}" ${picked.has(r.id) ? 'checked' : ''}>${av(r.name, r.photo, 's')}<span>${esc(r.name)}<small>${esc([r.niche, reach(r) ? `${fmtNum(reach(r))} reach` : '', r.hidden ? 'hidden from site' : ''].filter(Boolean).join(' · ') || 'Roster profile')}</small></span></label>`).join('')}</div>`
       : '<p class="muted" style="font-size:14px">No one on the roster yet. You can add creators and pages to the report in the admin site.</p>';
-    const brands = D.brands.length
-      ? `<div class="picks">${D.brands.map((b) => `<label class="chk"><input type="checkbox" name="brandIds" value="${b.id}"><span>${esc(b.brandName)}<small>${esc([b.contactName, b.email, b.active ? '' : 'turned off'].filter(Boolean).join(' · '))}</small></span></label>`).join('')}</div>`
-      : '<p class="muted" style="font-size:14px">No brand logins yet. You can add one after this, or send the brand the link and passcode.</p>';
+    // brand logins that can see the campaign open the report from it
+    const viaCamp = camp ? campBrands(camp) : [];
+    const pickable = D.brands.filter((b) => !viaCamp.includes(b));
+    const brands = (viaCamp.length ? `<p class="note" style="margin:0 0 10px">${esc(viaCamp.map((b) => b.contactName || b.email).join(', '))} at ${esc([...new Set(viaCamp.map((b) => b.brandName))].join(', '))} can see this campaign, so they open the report from it.</p>` : '')
+      + (pickable.length
+        ? `<div class="picks">${pickable.map((b) => `<label class="chk"><input type="checkbox" name="brandIds" value="${b.id}"><span>${esc(b.brandName)}<small>${esc([b.contactName, b.email, b.active ? '' : 'turned off'].filter(Boolean).join(' · '))}</small></span></label>`).join('')}</div>`
+        : viaCamp.length ? '' : '<p class="muted" style="font-size:14px">No brand logins yet. You can add one after this, or send the brand the link and passcode.</p>');
     showDrawer(drawerHtml('Add a brand report', camp ? `For the ${esc(camp.name)} campaign` : 'A private report with its own link and passcode.',
       `<form class="form" id="reportForm" data-steps="1" data-campaign="${camp ? camp.id : ''}" novalidate>
         <ol class="csteps">${STEPS.reportForm.labels.map((t) => `<li>${t}</li>`).join('')}</ol>
@@ -863,7 +914,7 @@
   }
   function reportDone(c, r, camp) {
     const link = `${ORIGIN}/${r.slug}-report`;
-    const who = D.brands.filter((b) => c.brandIds.includes(b.id));
+    const who = D.brands.filter((b) => c.brandIds.includes(b.id) || (camp && (b.campaignIds || []).includes(camp.id)));
     ui.drawer = { type: 'secret' };
     showDrawer(drawerHtml('Report added', `${esc(c.title)} for ${esc(c.brandName)}`,
       `<div class="secret">Report link <b>${esc(link)}</b><br>Passcode <code>${esc(r.passcode)}</code></div>
@@ -1000,7 +1051,7 @@
       });
     },
     'creator-add'(t) { openDrawer({ type: 'creator-add', roster: t.dataset.roster || '' }); },
-    'brand-add'(t) { openDrawer({ type: 'brand', id: 0, live: false, brandName: t.dataset.brand || '' }); },
+    'brand-add'(t) { openDrawer({ type: 'brand', id: 0, live: false, brandName: t.dataset.brand || '', campaign: Number(t.dataset.campaign) || 0 }); },
     'campaign-add'() { openDrawer({ type: 'camp-form', id: 0 }); },
     'report-add'(t) { openDrawer({ type: 'report-add', campaign: Number(t.dataset.campaign) || 0 }); },
     'step-back'() { const f = $('#dr form[data-steps]'); if (f) goStep(Math.max(1, Number(f.dataset.step) - 1)); },
@@ -1046,6 +1097,13 @@
       await busy(t, async () => {
         await api(`/api/staff/campaigns/${c.id}/creators/${encodeURIComponent(x.ref)}`, { method: 'DELETE' });
         toast(`${name} taken off the campaign`); await refresh();
+      });
+    },
+    async 'camp-unshare'(t) {
+      const b = D.brands.find((x) => x.id === Number(t.dataset.b));
+      await busy(t, async () => {
+        await api(`/api/staff/campaigns/${t.dataset.id}/brands/${t.dataset.b}`, { method: 'DELETE' });
+        toast(`${b ? b.contactName || b.brandName : 'That login'} can no longer see this campaign`); await refresh();
       });
     },
     async 'camp-unlink'(t) {
@@ -1208,13 +1266,17 @@
   document.addEventListener('change', async (e) => {
     const t = e.target;
     if (t.id === 'csort') { ui.csort = t.value; $('#clist').innerHTML = campList(); return; }
-    if (t.id === 'assignSel' || t.id === 'linkReport') {
+    if (t.id === 'assignSel' || t.id === 'linkReport' || t.id === 'shareSel') {
       if (!t.value) return;
       t.disabled = true;
       try {
         if (t.id === 'assignSel') {
           await api(`/api/staff/campaigns/${t.dataset.id}/creators`, { method: 'POST', body: { refs: [t.value] } });
           toast(`${t.selectedOptions[0].textContent} added to the campaign`);
+        } else if (t.id === 'shareSel') {
+          const b = D.brands.find((x) => x.id === Number(t.value));
+          await api(`/api/staff/campaigns/${t.dataset.id}/brands`, { method: 'POST', body: { brandId: Number(t.value) } });
+          toast(`${b ? b.contactName || b.brandName : 'They'} can now see this campaign`);
         } else {
           await api(`/api/staff/campaigns/${t.dataset.id}`, { method: 'POST', body: { reportId: t.value } });
           toast('Brand report linked');
@@ -1253,7 +1315,12 @@
         } else if (form.id === 'brandForm') {
           if (!val('brandName')) throw Object.assign(new Error('Add the brand name.'), { field: 'brandName' });
           if (!val('email')) throw Object.assign(new Error('Add the contact\'s email.'), { field: 'email' });
-          const body = { brandName: val('brandName'), contactName: val('contactName'), email: val('email'), reportIds: [...form.querySelectorAll('input[name=reportIds]:checked')].map((c) => c.value) };
+          // "fresh co" for a brand we know as "Fresh Co": use the known spelling
+          const known = [...D.brands, ...D.reports, ...D.campaigns].find((x) => sameName(x.brandName, val('brandName')));
+          if (known) form.elements.brandName.value = known.brandName.trim();
+          const body = { brandName: val('brandName'), contactName: val('contactName'), email: val('email'), campaignIds: [...form.querySelectorAll('input[name=campaignIds]:checked')].map((c) => Number(c.value)) };
+          // only send reportIds when the directly shared reports are listed, so the rest are kept
+          if (form.querySelector('input[name=reportIds]')) body.reportIds = [...form.querySelectorAll('input[name=reportIds]:checked')].map((c) => c.value);
           if (form.dataset.id) {
             await api(`/api/admin/brand-accounts/${form.dataset.id}`, { method: 'POST', body });
             closeDrawer(); toast('Brand login saved'); await refresh();
