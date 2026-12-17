@@ -44,6 +44,7 @@
     mo: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',
     sr: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
     ls: '<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>',
+    dr: '<path d="M8.5 4h7l6 10.5-3.5 6h-12L2.5 14.5z"/><path d="M8.5 4l6 10.5H21M15.5 4l-6.5 11M6 20.5l3-6"/>',
   };
   const ico = (k, c = 'i') => `<svg class="${c}" viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>`;
   const ini = (n) => String(n || '?').split(/\s+/).map((w) => w[0] || '').join('').replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() || '?';
@@ -54,6 +55,9 @@
   document.addEventListener('error', (e) => { const t = e.target; if (t && t.tagName === 'IMG' && t.closest('.av,.logo')) t.remove(); }, true);
   const safeUrl = (u) => (/^https?:\/\//i.test(String(u || '').trim()) ? String(u).trim() : '');
   const firstName = (n) => String(n || '').trim().split(/\s+/)[0] || '';
+  // dollars (CAD) as "$150" or "$125.50"
+  const money = (n) => { const v = Number(n) || 0; const d = Number.isInteger(v) ? 0 : 2; return new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD', minimumFractionDigits: d, maximumFractionDigits: d }).format(v); };
+  const fmtSize = (n) => (n >= 1073741824 ? `${(n / 1073741824).toFixed(1)} GB` : n >= 1048576 ? `${Math.round(n / 1048576)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
   const DAY = 86400000;
   const ts = (s) => { const t = Date.parse(s || ''); return Number.isNaN(t) ? 0 : t; };
@@ -116,6 +120,9 @@
       ...D.roster.filter((r) => !D.linked.has(r.id)).map((r) => ({ key: 'r' + r.id, acc: null, ros: r })),
     ];
     D.pending = D.talents.filter((a) => a.status === 'pending');
+    // uploads waiting for the team, and creators who asked for a media kit
+    D.toReview = D.campaigns.flatMap((c) => (c.submissions || []).filter((x) => x.state === 'submitted').map((x) => ({ c, s: x })));
+    D.kitAsks = D.talents.filter((a) => a.mediaKitRequestedAt && !(a.talent_id && rosterById.has(a.talent_id)));
   }
   const reach = (r) => (r ? r.socials.reduce((n, s) => n + (s.count || 0), 0) : 0);
   const cName = (c) => (c.acc ? c.acc.name : c.ros.name);
@@ -313,7 +320,9 @@
       ev.push({ t: c.createdAt, html: `<b>${esc(c.name)}</b> campaign was added${c.createdBy ? ` by ${esc(c.createdBy)}` : ''}` });
       (c.brandReviews || []).forEach((r) => ev.push({ t: r.at, html: `<b>${esc(r.by)}</b> ${r.state === 'approved' ? 'approved' : 'asked for changes on'} <b>${esc(c.name)}</b>` }));
       c.creators.forEach((x) => { if (x.joinedAt) ev.push({ t: x.joinedAt, html: `<b>${esc(crInfo(x).name)}</b> joined <b>${esc(c.name)}</b>` }); });
+      (c.submissions || []).forEach((x) => ev.push({ t: x.at, html: `<b>${esc(crInfo({ ref: x.ref, name: x.by }).name)}</b> sent ${x.replaces ? 'a new version' : 'content'} for <b>${esc(c.name)}</b>` }));
     });
+    D.kitAsks.forEach((a) => ev.push({ t: a.mediaKitRequestedAt, html: `<b>${esc(a.name)}</b> asked for a media kit` }));
     D.messages.slice(0, 20).forEach((m) => ev.push({ t: m.receivedAt, html: `<b>${esc(m.name)}</b> sent a message` }));
     const top = ev.filter((e) => ts(e.t)).sort((a, b) => ts(b.t) - ts(a.t)).slice(0, 6);
     if (!top.length) return empty('Nothing yet', 'Sign-ups, sign-ins, campaigns and report updates show up here.', 'ov');
@@ -344,8 +353,10 @@
     const seen = seenAt();
     const newMsgs = D.messages.filter((m) => ts(m.receivedAt) > seen);
     const asks = changesAsked();
-    $('#bdot').hidden = !(D.pending.length || newMsgs.length || asks.length);
+    $('#bdot').hidden = !(D.pending.length || newMsgs.length || asks.length || D.toReview.length || D.kitAsks.length);
     const items = [
+      ...D.toReview.map(({ c, s: x }) => ({ t: x.at, html: `<button type="button" class="it new" data-camp="${c.id}"><b>${esc(crInfo({ ref: x.ref, name: x.by }).name)}</b> sent ${x.replaces ? 'a new version' : 'content'} for ${esc(c.name)}<small>${esc(ago(x.at))} · waiting for review</small></button>` })),
+      ...D.kitAsks.map((a) => ({ t: a.mediaKitRequestedAt, html: `<button type="button" class="it new" data-open="a${a.id}"><b>${esc(a.name)}</b> asked for a media kit<small>${esc(ago(a.mediaKitRequestedAt))}</small></button>` })),
       ...asks.map(({ c, r }) => ({ t: r.at, html: `<button type="button" class="it new" data-camp="${c.id}"><b>${esc(r.by)}</b> asked for changes on ${esc(c.name)}<small>${esc(ago(r.at))}</small></button>` })),
       ...D.pending.map((a) => ({ t: a.createdAt, html: `<button type="button" class="it new" data-open="a${a.id}"><b>${esc(a.name)}</b> is waiting for review<small>Signed up ${esc(ago(a.createdAt))}</small></button>` })),
       ...newMsgs.slice(0, 8).map((m) => ({ t: m.receivedAt, html: `<button type="button" class="it new" data-page="inbox"><b>${esc(m.name)}</b> sent a message<small>${esc(ago(m.receivedAt))}</small></button>` })),
@@ -519,6 +530,7 @@
         <dl class="facts"><dt>Platform</dt><dd>${esc(a.platform || '—')}</dd><dt>Handle or link</dt><dd>${handleUrl ? `<a href="${esc(handleUrl)}" target="_blank" rel="noopener">${esc(a.handle)}</a>` : esc(a.handle || '—')}</dd><dt>Niche</dt><dd>${esc(a.niche || '—')}</dd><dt>Joined</dt><dd>${esc(date(a.createdAt))}</dd><dt>Last sign-in</dt><dd>${a.lastLoginAt ? esc(ago(a.lastLoginAt)) : 'Never'}</dd></dl></div>
        ${campSec}
        <div class="dsec"><h4>Media kit</h4>
+        ${D.kitAsks.includes(a) ? `<p class="kitask">${ico('mk')}<span><b>Asked for a media kit ${esc(ago(a.mediaKitRequestedAt))}</b><small>Make their roster profile in the admin site, then link it here.</small></span></p>` : ''}
         <div class="fl"><label for="linkSel">Roster profile</label><select id="linkSel" data-act="link" data-id="${a.id}"><option value="">Not linked</option>${options.map((x) => `<option value="${esc(x.id)}" ${x.id === a.talent_id ? 'selected' : ''}>${esc(x.name)}${x.hidden ? ' (hidden)' : ''}</option>`).join('')}</select><div class="hint">Linking shows their media kit in their account.</div></div>
         ${r ? kitLinks : ''}</div>
        ${socials}
@@ -634,6 +646,11 @@
   // campaigns where the brand's latest answer is "change this" (last 30 days)
   const changesAsked = () => D.campaigns.map((c) => ({ c, r: lastReview(c) }))
     .filter(({ c, r }) => r && r.state === 'changes' && c.status !== 'completed' && Date.now() - ts(r.at) < 30 * DAY);
+  // uploads from creators the team hasn't answered yet
+  function subMark(c) {
+    const n = (c.submissions || []).filter((x) => x.state === 'submitted').length;
+    return n ? `<span class="rvm b">${plural(n, 'upload')} to review</span>` : '';
+  }
   function reviewMark(c) {
     const r = lastReview(c);
     if (r && r.state === 'approved') return `<span class="rvm g">${ico('ok')}Brand approved</span>`;
@@ -707,7 +724,7 @@
       <td data-l="Submissions">${pbar(t.s, y, '')}</td>
       <td data-l="Approvals">${pbar(t.a, y, 'g')}</td>
       <td data-l="Deadline">${c.deadline ? `<b class="dd">${esc(fmtDay(c.deadline))}</b><small class="${late}">${due}</small>` : '<span class="muted">—</span>'}</td>
-      <td data-l="Status">${cchip(c.status)}${reviewMark(c)}</td>
+      <td data-l="Status">${cchip(c.status)}${reviewMark(c)}${subMark(c)}</td>
       <td class="lead"><div class="acts"><button class="more" type="button" data-act="camp-menu" data-id="${c.id}" aria-label="More for ${esc(c.name)}" aria-haspopup="menu" aria-expanded="false">${ico('mo')}</button></div></td>
     </tr>`;
   }
@@ -718,7 +735,7 @@
     return `<article class="cc click" data-camp="${c.id}" tabindex="0" role="button" aria-label="Open ${esc(c.name)}">
       <div class="tp">${cchip(c.status)}<small class="${late || 'muted'}" style="font-size:13px">${c.deadline ? `${esc(fmtDay(c.deadline, false))} · ${due}` : due}</small></div>
       <div class="who">${blogo(c.brandName, '')}<div><h3>${esc(c.name)}</h3><small>${esc([c.brandName, c.platforms.join(', ')].filter(Boolean).join(' · '))}</small></div></div>
-      ${reviewMark(c)}
+      ${reviewMark(c)}${subMark(c)}
       <div class="pbs">${pbar(t.s, y, '', 'Submitted')}${pbar(t.a, y, 'g', 'Approved')}</div>
       <div class="nums"><div><b>${c.creators.length}</b>${c.openToAll ? 'Open to all' : 'Creators'}</div><div><b>${y || '—'}</b>Deliverables</div><div><b>${esc(c.owner || '—')}</b>Owner</div></div>
       ${cast ? `<div class="cast">${cast}${c.creators.length > 6 ? `<small>+${c.creators.length - 6} more</small>` : ''}</div>` : ''}
@@ -737,11 +754,37 @@
     const crs = c.creators.map((x) => {
       const i = crInfo(x);
       const stp = (k, label) => `<span class="stp"><small>${label}</small><span><button type="button" data-act="camp-count" data-id="${c.id}" data-ref="${esc(x.ref)}" data-k="${k}" data-d="-1" aria-label="${label}: one less for ${esc(i.name)}" ${x[k] ? '' : 'disabled'}>−</button><b>${x[k] || 0}</b><button type="button" data-act="camp-count" data-id="${c.id}" data-ref="${esc(x.ref)}" data-k="${k}" data-d="1" aria-label="${label}: one more for ${esc(i.name)}">+</button></span></span>`;
-      return `<div class="crow">${av(i.name, i.photo)}<div class="info">${i.key ? `<button type="button" class="nm" data-open="${i.key}">${esc(i.name)}</button>` : `<b>${esc(i.name)}</b>`}<small>${esc([i.sub, x.joinedAt ? `joined ${ago(x.joinedAt)}` : ''].filter(Boolean).join(' · '))}</small></div>${stp('submitted', 'Submitted')}${stp('approved', 'Approved')}<button class="rm" type="button" data-act="camp-unassign" data-id="${c.id}" data-ref="${esc(x.ref)}" aria-label="Take ${esc(i.name)} off this campaign">${ico('x')}</button></div>`;
+      return `<div class="crow">${av(i.name, i.photo)}<div class="info">${i.key ? `<button type="button" class="nm" data-open="${i.key}">${esc(i.name)}</button>` : `<b>${esc(i.name)}</b>`}<small>${esc([i.sub, x.joinedAt ? `joined ${ago(x.joinedAt)}` : '', c.pay ? `${money((x.approved || 0) * c.pay)} earned` : ''].filter(Boolean).join(' · '))}</small></div>${stp('submitted', 'Submitted')}${stp('approved', 'Approved')}<button class="rm" type="button" data-act="camp-unassign" data-id="${c.id}" data-ref="${esc(x.ref)}" aria-label="Take ${esc(i.name)} off this campaign">${ico('x')}</button></div>`;
     }).join('');
     const reports = D.reports.slice().sort((a, b) => (sameName(b.brandName, c.brandName) - sameName(a.brandName, c.brandName)) || (a.title || '').localeCompare(b.title || ''));
     const shared = campBrands(c);
     const others = D.brands.filter((b) => !shared.includes(b)).sort((a, b) => (sameName(b.brandName, c.brandName) - sameName(a.brandName, c.brandName)) || a.brandName.localeCompare(b.brandName));
+    // what creators uploaded (newest first), in the campaign's Drive folder
+    const subs = (c.submissions || []).filter((x) => x.state !== 'replaced').slice().reverse();
+    const waiting = subs.filter((x) => x.state === 'submitted').length;
+    const SUBST = { submitted: ['To review', 'b'], approved: ['Approved', 'g'], changes: ['Changes asked', 'a'] };
+    const subRow = (x) => {
+      const who = crInfo({ ref: x.ref, name: x.by });
+      const link = safeUrl(x.link);
+      return `<div class="sub" id="sub-${esc(x.id)}">
+        <div class="sub-hd">${av(who.name, who.photo, 's')}<div class="info">${link ? `<a href="${esc(link)}" target="_blank" rel="noopener">${esc(x.name)}${ico('ext')}</a>` : `<b>${esc(x.name)}</b>`}<small>${esc([who.name, fmtSize(x.size || 0), ago(x.at), x.replaces ? 'new version' : ''].filter(Boolean).join(' · '))}</small></div><span class="ch ${SUBST[x.state][1]}">${SUBST[x.state][0]}</span></div>
+        ${x.state === 'changes' && x.note ? `<p class="sub-note"><b>You asked:</b> ${esc(x.note)}</p>` : ''}
+        <div class="sub-acts">${x.state === 'approved'
+          ? `<button class="btn sm" type="button" data-act="sub-state" data-id="${c.id}" data-s="${esc(x.id)}" data-k="submitted">Undo approval</button>`
+          : `<button class="btn sm ok" type="button" data-act="sub-state" data-id="${c.id}" data-s="${esc(x.id)}" data-k="approved">${ico('ok')}Approve</button>`}${x.state === 'changes' ? '' : `<button class="btn sm" type="button" data-act="sub-ask" data-s="${esc(x.id)}">Ask for changes</button>`}</div>
+        <form class="sub-ask form" id="ask-${esc(x.id)}" data-id="${c.id}" data-s="${esc(x.id)}" hidden novalidate><div class="ferr" hidden></div>
+          <div class="fl"><label for="note-${esc(x.id)}">What should ${esc(firstName(who.name) || 'they')} change?</label><textarea id="note-${esc(x.id)}" name="note" rows="3" maxlength="1000" placeholder="For example: show the product in the first 3 seconds."></textarea></div>
+          <div class="sub-acts"><button class="btn sm dk" type="submit">Send to ${esc(firstName(who.name))}</button><button class="btn sm" type="button" data-act="sub-cancel" data-s="${esc(x.id)}">Cancel</button></div></form>
+      </div>`;
+    };
+    const driveRow = c.driveFolderUrl && safeUrl(c.driveFolderUrl)
+      ? `<div class="driverow">${ico('dr')}<span><b>Google Drive folder</b><small>Uploads land here, in a folder for each creator.</small></span><a class="btn sm" href="${esc(safeUrl(c.driveFolderUrl))}" target="_blank" rel="noopener">Open in Drive ${ico('ext')}</a></div>`
+      : D.driveEnabled
+        ? `<div class="driverow warn">${ico('dr')}<span><b>No Drive folder yet</b><small>${c.driveError ? 'Google Drive didn’t make it when the campaign was added.' : 'It’s made when the first creator uploads, or you can make it now.'}</small></span><button class="btn sm" type="button" data-act="camp-drive" data-id="${c.id}">Make the folder</button></div>`
+        : `<div class="driverow off">${ico('dr')}<span><b>Google Drive isn’t connected yet</b><small>Once it is, each campaign gets its own Drive folder and creators upload their content from their account.</small></span></div>`;
+    const subsSec = `<div class="dsec" id="subsSec"><h4>Submissions <span class="cnt">${subs.length}</span>${waiting ? `<span class="ch b">${waiting} to review</span>` : ''}</h4>${driveRow}
+        ${subs.length ? `<div class="subs">${subs.map(subRow).join('')}</div>` : `<p class="muted" style="font-size:14px">${D.driveEnabled ? (LIVE.includes(c.status) ? 'Nothing yet. Creators on it upload from their account.' : 'Creators can upload once the campaign is live.') : 'Nothing yet.'}</p>`}
+       </div>`;
     const revs = (c.brandReviews || []).slice().reverse();
     const rv = (r) => `<div class="rv ${r.state === 'approved' ? 'g' : 'a'}"><span><b>${r.state === 'approved' ? 'Approved' : 'Asked for changes'}</b> · ${esc(r.by)}</span><small>${esc(date(r.at))}</small>${r.note ? `<p>${esc(r.note)}</p>` : ''}</div>`;
     const review = `<div class="dsec"><h4>Brand review</h4>
@@ -764,6 +807,7 @@
         <dt>Owner</dt><dd>${esc(c.owner || '—')}</dd>
         <dt>Final deadline</dt><dd>${c.deadline ? `${esc(fmtDay(c.deadline))} <small class="${late || 'muted'}">· ${due}</small>` : '—'}</dd>
         <dt>Deliverables</dt><dd>${y || '—'}</dd>
+        <dt>Pay per approved post</dt><dd>${c.pay ? `${money(c.pay)} <small class="muted">· ${money(t.a * c.pay)} earned so far</small>` : '—'}</dd>
         <dt>Platforms</dt><dd>${esc(c.platforms.join(', ') || '—')}</dd>
         <dt>Added</dt><dd>${esc(date(c.createdAt))}${c.createdBy ? ` by ${esc(c.createdBy)}` : ''}</dd>
        </dl></div>
@@ -774,6 +818,7 @@
         ${crs ? `<div class="crs">${crs}</div>` : `<p class="muted" style="font-size:14px">${c.openToAll ? 'No one has joined yet.' : 'No one is on this campaign yet.'}</p>`}
         ${pool.length || !c.openToAll ? `<div class="fl assign"><label for="assignSel">Add a creator</label><select id="assignSel" data-id="${c.id}"><option value="">Choose a creator</option>${c.openToAll ? '' : '<option value="open">Open to all creators</option>'}${pool.length ? `<optgroup label="Creators">${pool.map((p) => `<option value="${esc(p.ref)}">${esc(p.name)}</option>`).join('')}</optgroup>` : ''}</select></div>` : ''}
        </div>
+       ${subsSec}
        <div class="dsec"><h4>Brand report</h4>${rep
         ? `<div class="crs"><div class="crow">${logo(rep, 's')}<div class="info"><b>${esc(rep.title || rep.brandName)}</b><small>${esc(`${location.host}/${rep.slug}-report`)}</small></div><button class="btn sm" type="button" data-act="report-open" data-id="${esc(rep.id)}">Open</button><button class="btn sm" type="button" data-act="camp-unlink" data-id="${c.id}">Unlink</button></div></div>`
         : `<div class="fl"><label for="linkReport">Link the report that shows this campaign’s results</label><select id="linkReport" data-id="${c.id}"><option value="">Not linked</option>${reports.map((r) => `<option value="${esc(r.id)}">${esc(r.title || 'Untitled report')} · ${esc(r.brandName)}</option>`).join('')}</select></div><div class="linkrow"><button class="lnk" type="button" data-act="report-add" data-campaign="${c.id}">Make a brand report from this campaign ${ico('ar')}</button></div>`}</div>`,
@@ -800,7 +845,8 @@
         ${fl('approver', 'Client approver', inp('approver', 'text', c ? c.approver : '', 'autocomplete="off" list="approverNames" placeholder="Name of approver"') + `<datalist id="approverNames">${approvers.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>`, ' <small>optional</small>')}</div>
         <div class="two">${fl('deadline', 'Final deadline', inp('deadline', 'date', c ? c.deadline : ''), ' <small>optional</small>')}
         ${fl('deliverables', 'Total deliverables', inp('deliverables', 'number', c && c.deliverables ? String(c.deliverables) : '', 'min="0" max="10000" step="1" inputmode="numeric" placeholder="e.g. 20"'))}</div>
-        ${fl('owner', 'Campaign owner', `<select id="owner" name="owner"><option value="">No owner yet</option>${team.map((u) => `<option value="${esc(u)}" ${u === owner ? 'selected' : ''}>${esc(u)}${u === D.me ? ' (you)' : ''}</option>`).join('')}</select>`)}
+        <div class="two">${fl('owner', 'Campaign owner', `<select id="owner" name="owner"><option value="">No owner yet</option>${team.map((u) => `<option value="${esc(u)}" ${u === owner ? 'selected' : ''}>${esc(u)}${u === D.me ? ' (you)' : ''}</option>`).join('')}</select>`)}
+        ${fl('pay', 'Pay per approved post', `<span class="money">${inp('pay', 'number', c && c.pay ? String(c.pay) : '', 'min="0" max="100000" step="0.01" inputmode="decimal" placeholder="e.g. 150" aria-describedby="pay-hint"')}</span><div class="hint" id="pay-hint">CAD. Creators see it; brands don’t.</div>`, ' <small>optional</small>')}</div>
         <div class="fl"><span class="lb">Platforms <small>optional</small></span><div class="pchips">${CPLATFORMS.map((p) => `<label class="pchip"><input type="checkbox" name="platforms" value="${esc(p)}" ${c && c.platforms.includes(p) ? 'checked' : ''}><span>${esc(p)}</span></label>`).join('')}</div></div>
       </div>
       <div class="form" data-step="2" ${c ? '' : 'hidden'}>
@@ -818,6 +864,7 @@
     return {
       name: v('name'), brandName: v('brandName'), approver: v('approver'), deadline: v('deadline'),
       deliverables: v('deliverables') === '' ? 0 : Number(v('deliverables')), owner: v('owner'),
+      pay: v('pay') === '' ? 0 : Number(v('pay')),
       platforms: [...form.querySelectorAll('input[name=platforms]:checked')].map((x) => x.value),
       brief: v('brief'), requirements: v('requirements').split('\n').map((s) => s.trim()).filter(Boolean),
     };
@@ -827,6 +874,7 @@
     if (!b.name) throw Object.assign(new Error('Add a campaign name.'), { field: 'name' });
     if (!b.brandName) throw Object.assign(new Error('Add the brand or client.'), { field: 'brandName' });
     if (!Number.isInteger(b.deliverables) || b.deliverables < 0) throw Object.assign(new Error('Use a whole number, like 20.'), { field: 'deliverables' });
+    if (!Number.isFinite(b.pay) || b.pay < 0 || (form.elements.pay.value === '' && form.elements.pay.validity.badInput)) throw Object.assign(new Error('Use an amount in dollars, like 150.'), { field: 'pay' });
     if (form.elements.deadline.value === '' && form.elements.deadline.validity.badInput) throw Object.assign(new Error('Pick a date, or leave it empty.'), { field: 'deadline' });
     // "lumen beauty" for a brand we know as "Lumen Beauty": use the known spelling
     const known = [...D.brands, ...D.reports, ...D.campaigns].find((x) => sameName(x.brandName, b.brandName));
@@ -839,6 +887,7 @@
       <p>Deliverables: <b>${b.deliverables || 'not set'}</b> · ${b.deadline ? `due <b>${esc(fmtDay(b.deadline))}</b>` : 'no deadline yet'}</p>
       ${n !== null && n < 0 ? '<p class="warnline">That deadline has already passed. Go Back to change it, or keep it.</p>' : ''}
       <p>Client approver: <b>${esc(b.approver || 'not set')}</b> · Owner: <b>${esc(b.owner || 'nobody yet')}</b></p>
+      <p>Pay per approved post: <b>${b.pay ? esc(money(b.pay)) : 'not set'}</b></p>
       <p>Platforms: <b>${esc(b.platforms.join(', ') || 'not set')}</b></p>
       <p>Review checklist: <b>${plural(b.requirements.length, 'item')}</b> · Brief: <b>${b.brief ? 'added' : 'not yet'}</b></p>
       <p class="note">It’s saved as a draft. You can add creators next.</p>`;
@@ -1118,6 +1167,33 @@
         toast(on ? 'Open to all creators' : 'Invite-only now. Creators already on it stay on it.'); await refresh();
       });
     },
+    async 'camp-drive'(t) {
+      await busy(t, async () => {
+        await api(`/api/staff/campaigns/${t.dataset.id}/drive`, { method: 'POST' });
+        toast('Drive folder made'); await refresh();
+      });
+    },
+    async 'sub-state'(t) {
+      const k = t.dataset.k;
+      await busy(t, async () => {
+        await api(`/api/staff/campaigns/${t.dataset.id}/submissions/${encodeURIComponent(t.dataset.s)}`, { method: 'POST', body: { state: k } });
+        toast(k === 'approved' ? 'Approved. It counts toward their approved posts.' : 'Approval taken back'); await refresh();
+      });
+    },
+    'sub-ask'(t) {
+      const f = document.getElementById(`ask-${t.dataset.s}`);
+      if (!f) return;
+      f.hidden = false;
+      f.previousElementSibling.hidden = true;
+      f.querySelector('textarea').focus();
+    },
+    'sub-cancel'(t) {
+      const f = document.getElementById(`ask-${t.dataset.s}`);
+      if (!f) return;
+      f.hidden = true;
+      const acts = f.previousElementSibling; acts.hidden = false;
+      const b = acts.querySelector('[data-act=sub-ask]') || acts.querySelector('button'); if (b) b.focus();
+    },
     async 'camp-unshare'(t) {
       const b = D.brands.find((x) => x.id === Number(t.dataset.b));
       await busy(t, async () => {
@@ -1351,6 +1427,11 @@
             await refresh();
             passwordView('brand', body.contactName || body.brandName, body.email.toLowerCase(), r.password, 'Brand login created');
           }
+        } else if (form.classList.contains('sub-ask')) {
+          const note = val('note');
+          if (!note) { form.elements.note.focus(); throw new Error('Tell them what to change.'); }
+          await api(`/api/staff/campaigns/${form.dataset.id}/submissions/${encodeURIComponent(form.dataset.s)}`, { method: 'POST', body: { state: 'changes', note } });
+          toast('Sent. They see your note in their account.'); await refresh();
         } else if (form.id === 'campForm') {
           if (!form.dataset.id) {
             if (!stepOn(form)) return;

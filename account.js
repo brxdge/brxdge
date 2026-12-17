@@ -83,8 +83,12 @@
     check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
     flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
     x: '<path d="M7 7l10 10M17 7 7 17"/>',
+    up: '<path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/>',
+    file: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',
+    kit: '<rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="12" cy="10" r="3"/><path d="M8 17c.8-1.6 2.2-2.4 4-2.4s3.2.8 4 2.4"/>',
+    edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m14 6 4 4"/>',
   };
-  const icon = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>`;
+  const icon = (k) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>`;
 
   let menuActs = [];
   // items: [{ label, icon, href, view }] for pages, or [{ label, icon, act }]
@@ -197,14 +201,18 @@
   }
 
   /* ---------------- TALENT ----------------
-     A creator's account, in four pages that the avatar menu opens (the
-     URL hash picks one):
-       Overview (#overview, or none): their application while it's being
-         reviewed, the campaigns they're on with a "Next up" banner,
-         campaigns open to join, their media kit and recent activity.
+     A creator's account, in four pages. The URL hash picks one; the avatar
+     menu opens them, and so does the tab bar at the bottom on phones:
+       Overview (#overview, or none): hello with their media kit beside
+         it, their numbers (campaigns, approved posts, earnings), uploads
+         the team asked them to change, a "Next up" banner, the campaigns
+         they're on with what they uploaded, and campaigns open to join.
+         While the account is being reviewed: their application instead.
        Profile (#profile): their details, password and account.
        Activity (#activity): what happened on the account, newest first.
-       Summary (#summary): their numbers across campaigns and brands. */
+       Summary (#summary): their numbers across campaigns and brands.
+     Uploads go through our server to the campaign's Google Drive folder,
+     a piece at a time (/api/talent/uploads in talent-backend/portal.js). */
   const TST = { draft: 'Planning', active: 'Active', review: 'In review', wrapping: 'Wrapping up', completed: 'Completed' };
   const LIVE = ['active', 'review', 'wrapping'];
   const PAGES = { profile: 'Profile', activity: 'Activity', summary: 'Summary' };
@@ -215,10 +223,16 @@
     { label: 'Summary', icon: 'chart', href: '#summary', view: 'summary' },
   ];
   const BADGE = { pending: 'Under review', approved: 'Approved', declined: 'Not approved' };
+  const UST = { submitted: 'In review', approved: 'Approved', changes: 'Changes asked' };
   let T = null; // the signed-in creator, as /api/talent/me returned it
   let welcome = !!new URLSearchParams(location.search).get('welcome');
   const viewOf = () => { const h = location.hash.slice(1); return PAGES[h] ? h : ''; };
 
+  const money = (n) => {
+    const v = Math.round((Number(n) || 0) * 100) / 100;
+    return v.toLocaleString('en-CA', { style: 'currency', currency: 'CAD', minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 });
+  };
+  const fmtSize = (n) => (n >= 1073741824 ? `${(n / 1073741824).toFixed(1)} GB` : n >= 1048576 ? `${Math.round(n / 1048576)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
   const logoTag = (c) => `<span class="logo" aria-hidden="true">${c.brandLogo ? `<img src="${esc(c.brandLogo)}" alt="">` : esc(initials(c.brandName))}</span>`;
   const byDue = (x, y) => (x.deadline || '9999').localeCompare(y.deadline || '9999') || x.name.localeCompare(y.name);
   const rank = (c) => (LIVE.includes(c.status) ? 0 : c.status === 'draft' ? 1 : 2);
@@ -226,20 +240,40 @@
     const w = a.work || { mine: [], open: [] };
     return { mine: w.mine.slice().sort((x, y) => rank(x) - rank(y) || byDue(x, y)), open: w.open.slice().sort(byDue) };
   }
+  // their uploads on a campaign, newest first (a version they replaced is left out)
+  const subsOf = (c) => (c.submissions || []).filter((s) => s.state !== 'replaced').reverse();
+  const canUpload = (c) => !!(T && T.uploads) && LIVE.includes(c.status);
+  function totals(mine) {
+    return mine.reduce((t, c) => ({ sub: t.sub + c.submitted, appr: t.appr + c.approved, earned: t.earned + (c.earned || 0), paid: t.paid || !!c.pay }), { sub: 0, appr: 0, earned: 0, paid: false });
+  }
+  const tile = (label, value, note) => `<div class="stat"><span>${label}</span><b class="disp">${value}</b><small>${note}</small></div>`;
+
   function campPlan(c, extra = '') {
     return `${c.brief ? `<h4>Brief</h4><p class="cp-brief">${esc(c.brief)}</p>` : '<p class="empty" style="margin-top:8px">The brief is on its way.</p>'}
       ${c.requirements.length ? `<h4>Checklist</h4><ul class="cp-check">${c.requirements.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
       ${extra}`;
   }
+  const upBtn = (c, s, label) => `<button class="btn sm" type="button" data-up="${c.id}"${s ? ` data-replaces="${esc(s.id)}"` : ''}>${icon('up')}${label}</button>`;
+  function upItem(c, s) {
+    return `<li class="up" id="up-${esc(s.id)}" tabindex="-1">
+      <span class="up-ic">${icon('file')}</span>
+      <span class="up-tx"><b>${esc(s.name)}</b><small>${esc([fmtSize(s.size || 0), when(s.at)].filter(Boolean).join(' · '))}</small></span>
+      <span class="up-st ${esc(s.state)}">${esc(UST[s.state] || s.state)}</span>
+      ${s.state === 'changes' ? `<div class="up-fix">${s.note ? `<p><b>What to change:</b> ${esc(s.note)}</p>` : ''}${canUpload(c) ? upBtn(c, s, 'Upload a new version') : ''}</div>` : ''}
+    </li>`;
+  }
   function talentCamp(c) {
     const [dueText, late] = due(c);
     const meta = [c.brandName, c.platforms.join(' · ')].filter(Boolean).join(' · ');
+    const subs = subsOf(c);
     return `<article class="tc" id="tc-${c.id}" tabindex="-1">
       <div class="cp-top">${logoTag(c)}
         <div class="cp-hd"><h3>${esc(c.name)}</h3><p class="meta">${esc(meta)}</p>${dueText ? `<p class="cp-due ${late}">${esc(dueText)}</p>` : ''}</div>
         <span class="cp-st ${esc(c.status)}">${esc(TST[c.status] || c.status)}</span>
       </div>
-      <p class="tc-me">Your progress: <b>${c.submitted} submitted</b> · <b>${c.approved} approved</b></p>
+      <p class="tc-nums"><span><b>${c.submitted}</b> submitted</span><span><b>${c.approved}</b> approved</span>${c.pay ? `<span><b>${esc(money(c.earned))}</b> earned</span><span class="tc-pay">${esc(money(c.pay))} per approved post</span>` : ''}</p>
+      ${subs.length ? `<div class="ups"><h4>Your uploads</h4><ul>${subs.map((s) => upItem(c, s)).join('')}</ul></div>` : ''}
+      ${canUpload(c) ? `<div class="cp-acts">${upBtn(c, null, 'Submit content')}</div>` : ''}
       <details class="cp-more" data-brief="${c.id}"><summary>Brief and checklist</summary><div class="cp-plan">${campPlan(c, c.deliverables ? `<p class="cp-small">${plural(c.deliverables, 'deliverable')} in total${c.creatorCount > 1 ? `, across ${c.creatorCount} creators` : ''}.</p>` : '')}</div></details>
     </article>`;
   }
@@ -247,7 +281,7 @@
     const [dueText, late] = due(c);
     return `<article class="tc" id="oc-${c.id}">
       <div class="cp-top">${logoTag(c)}
-        <div class="cp-hd"><h3>${esc(c.name)}</h3><p class="meta">${esc([c.brandName, c.platforms.join(' · ')].filter(Boolean).join(' · '))}</p>${dueText ? `<p class="cp-due ${late}">${esc(dueText)}</p>` : ''}</div>
+        <div class="cp-hd"><h3>${esc(c.name)}</h3><p class="meta">${esc([c.brandName, c.platforms.join(' · ')].filter(Boolean).join(' · '))}</p>${dueText ? `<p class="cp-due ${late}">${esc(dueText)}</p>` : ''}${c.pay ? `<p class="tc-pay">${esc(money(c.pay))} per approved post</p>` : ''}</div>
       </div>
       <details class="cp-more"><summary>Brief and checklist</summary><div class="cp-plan">${campPlan(c)}</div></details>
       <div class="cp-acts"><button class="btn sm" type="button" data-join="${c.id}">Join this campaign</button></div>
@@ -263,16 +297,26 @@
     if (a.status === 'declined') ev.push({ at: a.reviewedAt, k: 'no', t: 'The BRXDGE team reviewed your application', s: 'Not a fit right now. You are welcome to apply again as your channels grow.' });
     work(a).mine.forEach((c) => {
       const nm = `<b>${esc(c.name)}</b>`;
+      const subs = c.submissions || [];
       if (c.joinedAt) ev.push({ at: c.joinedAt, k: 'camp', t: `You joined ${nm}`, s: c.brandName });
       else ev.push({ at: c.addedAt, k: 'camp', t: `The team put you on ${nm}`, s: c.brandName });
-      if (c.progressAt) ev.push({ at: c.progressAt, k: 'prog', t: `Your progress on ${nm} was updated`, s: `${c.submitted} submitted · ${c.approved} approved` });
+      // an upload review moves the counts too: show that once, as the review
+      if (c.progressAt && !subs.some((s) => s.reviewedAt === c.progressAt)) ev.push({ at: c.progressAt, k: 'prog', t: `Your progress on ${nm} was updated`, s: `${c.submitted} submitted · ${c.approved} approved` });
+      subs.forEach((s) => {
+        const f = `<b>${esc(s.name)}</b>`;
+        ev.push({ at: s.at, k: 'up', t: `You uploaded ${f}`, s: `${c.name} · ${fmtSize(s.size || 0)}` });
+        if (!s.reviewedAt) return;
+        if (s.state === 'approved') ev.push({ at: s.reviewedAt, k: 'ok', t: `The team approved ${f}`, s: [c.name, c.pay ? `${money(c.pay)} earned` : ''].filter(Boolean).join(' · ') });
+        else if (s.state === 'changes' || s.state === 'replaced') ev.push({ at: s.reviewedAt, k: 'chg', t: `The team asked for changes on ${f}`, s: s.note || c.name });
+      });
     });
+    if (a.mediaKitRequestedAt) ev.push({ at: a.mediaKitRequestedAt, k: 'kit', t: 'You asked the team for a media kit', s: a.profile ? 'It is live now.' : 'They will let you know when it is live.' });
     if (a.passwordChangedAt) ev.push({ at: a.passwordChangedAt, k: 'lock', t: 'Your password was changed', s: 'Other devices were signed out.' });
     const start = Date.parse(a.createdAt) || 0;
     const time = (e) => (e.at ? Date.parse(e.at) || 0 : start + 1);
     return ev.sort((x, y) => time(y) - time(x));
   }
-  const EV_IC = { start: 'star', ok: 'check', no: 'x', camp: 'flag', prog: 'chart', lock: 'lock' };
+  const EV_IC = { start: 'star', ok: 'check', no: 'x', camp: 'flag', prog: 'chart', lock: 'lock', up: 'up', chg: 'edit', kit: 'kit' };
   // e.t is built from escaped parts above
   const evItem = (e) => `<li class="ev ${e.k}"><span class="ev-ic">${icon(EV_IC[e.k])}</span><span class="ev-tx"><span class="ev-t">${e.t}</span>${e.s ? `<small>${esc(e.s)}</small>` : ''}</span>${e.at ? `<time datetime="${esc(e.at)}">${esc(when(e.at))}</time>` : ''}</li>`;
 
@@ -281,12 +325,38 @@
   }
 
   // ----- Overview -----
+  // The media kit, next to "Hi, Name": theirs, or a button to ask for one.
+  function kitCard(a) {
+    if (a.profile) {
+      const p = a.profile;
+      return `<aside class="mk" id="mk" tabindex="-1" aria-label="Your media kit">
+        <span class="mk-ph">${p.photo ? `<img src="${esc(p.photo)}" alt="">` : esc(initials(p.name))}</span>
+        <span class="mk-tx"><small class="mk-k">Your media kit</small><b>${esc(p.name)}</b><small>${esc(p.niche || 'BRXDGE talent')}</small></span>
+        <a class="btn sm" href="/?talent=${encodeURIComponent(p.slug)}">View<span class="sr"> your media kit</span></a>
+      </aside>`;
+    }
+    const asked = Date.parse(a.mediaKitRequestedAt || '') || 0;
+    const btn = (label) => `<button class="btn sm" type="button" data-kit>${label}</button>`;
+    let body, act = '';
+    if (a.status !== 'approved') body = '<b>Your media kit</b><small>Once you are approved, you can ask the team to make one.</small>';
+    else if (asked) {
+      body = `<b>Media kit requested</b><small>You asked on ${esc(fmtDate(a.mediaKitRequestedAt))}. The team will let you know when it is live.</small>`;
+      if (Date.now() - asked > 7 * DAY) act = btn('Remind the team');
+    } else {
+      body = '<b>No media kit yet</b><small>Brands look at your media kit before they book you. The BRXDGE team can make yours.</small>';
+      act = btn('Request a media kit');
+    }
+    return `<aside class="mk none" id="mk" tabindex="-1" aria-label="Your media kit"><span class="mk-ph">${icon('kit')}</span><div class="mk-tx">${body}${act}</div></aside>`;
+  }
   function overviewView(a) {
     const status = a.status;
     const approved = status === 'approved';
     const { mine, open } = work(a);
     const live = mine.filter((c) => LIVE.includes(c.status));
     const next = live.slice().sort(byDue)[0]; // the live campaign due soonest
+    const tot = totals(mine);
+    const fixes = [];
+    mine.forEach((c) => subsOf(c).forEach((s) => { if (s.state === 'changes') fixes.push({ c, s }); }));
     const steps = [
       ['Account created', fmtDate(a.createdAt), 'done'],
       ['Under review', status === 'pending' ? 'The BRXDGE team looks at your channels and content.' : 'Reviewed', status === 'pending' ? 'now' : 'done'],
@@ -296,61 +366,66 @@
       : !approved ? 'Your BRXDGE talent account.'
       : live.length ? `You are on ${plural(live.length, 'live campaign')}${open.length ? `, and ${plural(open.length, 'campaign')} ${open.length === 1 ? 'is' : 'are'} open to join` : ''}.`
       : open.length ? `${plural(open.length, 'campaign')} ${open.length === 1 ? 'is' : 'are'} open to join.` : 'No live campaigns right now. New ones show up here.';
-    const ev = talentEvents(a);
+
+    const left = [
+      approved ? '' : `<section class="card">
+        <h2>Application</h2>
+        <p class="sub">Where things stand.</p>
+        <ol class="steps">${steps.map(([t, s2, c], i) => `<li class="${c}"><span class="dot">${c === 'done' ? '✓' : i + 1}</span><span><b>${t}</b><small>${esc(s2)}</small></span></li>`).join('')}</ol>
+      </section>`,
+      approved || mine.length ? `<section class="card" id="yours" tabindex="-1" aria-labelledby="yoursH">
+        <h2 id="yoursH">Your campaigns</h2>
+        <p class="sub">${a.uploads ? 'Send your content for each one here. The BRXDGE team reviews it.' : 'Campaigns you are on.'}</p>
+        ${mine.length ? `<div class="tcs">${mine.map(talentCamp).join('')}</div>` : '<p class="empty">Nothing yet. When the team puts you on a campaign, it shows up here with its brief.</p>'}
+      </section>` : '',
+    ].join('');
+    const right = [
+      approved ? '' : `<section class="card">
+        <h2>Your details</h2>
+        <p class="sub">${status === 'declined' ? 'Keep your channels up to date in case you apply again.' : 'The team reviews the channels in your details. Make sure they are right.'}</p>
+        <p class="more"><a class="btn ghost sm" href="#profile">Check your details</a></p>
+      </section>`,
+      open.length ? `<section class="card">
+        <h2>Open campaigns</h2>
+        <p class="sub">Open to every BRXDGE creator. Join one and the team will be in touch.</p>
+        <div class="tcs">${open.map(openCamp).join('')}</div>
+      </section>` : '',
+      a.campaigns.length ? `<section class="card">
+        <h2>Past brand campaigns</h2>
+        <p class="sub">Brand reports you appear in.</p>
+        <div class="list">${a.campaigns.map((c) => `<div class="it"><span><b>${esc(c.title || c.brandName)}</b><br><small>${esc(c.brandName)}</small></span><small>${esc(fmtDate(c.updatedAt))}</small></div>`).join('')}</div>
+      </section>` : '',
+    ].join('');
+
     return `
-      <div class="hello">
-        <h1 class="disp" tabindex="-1">${welcome ? 'You are in' : 'Hi'}, ${esc(first(a.name))}</h1>
-        <p>${esc(tagline)}</p>
-        ${approved ? '' : `<span class="badge ${esc(status)}">${esc(BADGE[status] || status)}</span>`}
+      <div class="top">
+        <div class="hello">
+          <h1 class="disp" tabindex="-1">${welcome ? 'You are in' : 'Hi'}, ${esc(first(a.name))}</h1>
+          <p>${esc(tagline)}</p>
+          ${approved ? '' : `<span class="badge ${esc(status)}">${esc(BADGE[status] || status)}</span>`}
+        </div>
+        ${kitCard(a)}
       </div>
+      ${approved || mine.length ? `<section class="stats s3" aria-label="Your numbers">
+        ${tile('Campaigns', mine.length, live.length ? `${live.length} live now` : mine.length ? 'None live right now' : 'None yet')}
+        ${tile('Approved', tot.appr, tot.sub ? `of ${tot.sub} submitted` : 'Nothing submitted yet')}
+        ${tile('Earned', esc(money(tot.earned)), tot.paid ? 'From approved posts' : 'Pay is set per campaign')}
+      </section>` : ''}
+      ${fixes.length ? `<section class="chg" aria-labelledby="chgH">
+        <h2 id="chgH">${icon('edit')}${fixes.length > 1 ? `The team asked for changes on ${fixes.length} uploads` : 'The team asked for changes'}</h2>
+        ${fixes.map(({ c, s }) => `<div class="chg-it">
+          <p class="chg-f"><b>${esc(s.name)}</b> · ${esc(c.name)}</p>
+          ${s.note ? `<p class="chg-n">${esc(s.note)}</p>` : ''}
+          ${canUpload(c) ? upBtn(c, s, 'Upload a new version') : '<p class="chg-f">This campaign is not taking uploads right now. Talk to your BRXDGE manager.</p>'}
+        </div>`).join('')}
+      </section>` : ''}
       ${next ? `<section class="nx" aria-label="Next up">
         <p class="nx-k">Next up</p>
         <h2 class="disp">${esc(next.brandName)}</h2>
         <p class="nx-l">${esc(next.name)}${due(next)[0] ? ` · ${esc(due(next)[0])}` : ''}</p>
-        <div class="nx-a"><button class="btn" type="button" data-read="${next.id}">Read the brief</button>${mine.length > 1 ? `<button class="nx-all" type="button" data-all>All your campaigns (${mine.length})</button>` : ''}</div>
+        <div class="nx-a"><button class="btn" type="button" data-read="${next.id}">Read the brief</button>${canUpload(next) ? `<button class="btn line" type="button" data-up="${next.id}">${icon('up')}Submit content</button>` : ''}${mine.length > 1 ? `<button class="nx-all" type="button" data-all>All your campaigns (${mine.length})</button>` : ''}</div>
       </section>` : ''}
-      <div class="grid2">
-        <div>
-          ${approved ? '' : `<section class="card">
-            <h2>Application</h2>
-            <p class="sub">Where things stand.</p>
-            <ol class="steps">${steps.map(([t, s2, c], i) => `<li class="${c}"><span class="dot">${c === 'done' ? '✓' : i + 1}</span><span><b>${t}</b><small>${esc(s2)}</small></span></li>`).join('')}</ol>
-          </section>`}
-          ${approved || mine.length ? `<section class="card" id="yours" tabindex="-1" aria-labelledby="yoursH">
-            <h2 id="yoursH">Your campaigns</h2>
-            <p class="sub">Campaigns the BRXDGE team put you on.</p>
-            ${mine.length ? `<div class="tcs">${mine.map(talentCamp).join('')}</div>` : `<p class="empty">Nothing yet. When the team puts you on a campaign, it shows up here with its brief.</p>`}
-          </section>` : ''}
-          ${open.length ? `<section class="card">
-            <h2>Open campaigns</h2>
-            <p class="sub">Open to every BRXDGE creator. Join one and the team will be in touch.</p>
-            <div class="tcs">${open.map(openCamp).join('')}</div>
-          </section>` : ''}
-          ${a.campaigns.length ? `<section class="card">
-            <h2>Past brand campaigns</h2>
-            <p class="sub">Brand reports you appear in.</p>
-            <div class="list">${a.campaigns.map((c) => `<div class="it"><span><b>${esc(c.title || c.brandName)}</b><br><small>${esc(c.brandName)}</small></span><small>${esc(fmtDate(c.updatedAt))}</small></div>`).join('')}</div>
-          </section>` : ''}
-        </div>
-        <div>
-          <section class="card">
-            <h2>Media kit</h2>
-            ${a.profile ? `
-              <div class="kit"><span class="ph">${a.profile.photo ? `<img src="${esc(a.profile.photo)}" alt="">` : esc(initials(a.profile.name))}</span><span><b>${esc(a.profile.name)}</b><br><small style="color:var(--mute)">${esc(a.profile.niche || 'BRXDGE talent')}</small></span></div>
-              <p style="margin-top:16px"><a class="btn block" href="/?talent=${encodeURIComponent(a.profile.slug)}">View your media kit</a></p>`
-            : `<p class="empty">${approved ? 'Your manager is setting up your media kit. It will appear here once it is live.' : 'Once you are approved, your BRXDGE media kit appears here.'}</p>`}
-          </section>
-          ${approved ? `<section class="card">
-            <h2>Recent activity</h2>
-            <ol class="evs sm">${ev.slice(0, 4).map(evItem).join('')}</ol>
-            <p class="more"><a href="#activity">See all activity</a></p>
-          </section>` : `<section class="card">
-            <h2>Your details</h2>
-            <p class="sub">${status === 'declined' ? 'Keep your channels up to date in case you apply again.' : 'The team reviews the channels in your details. Make sure they are right.'}</p>
-            <p class="more"><a class="btn ghost sm" href="#profile">Check your details</a></p>
-          </section>`}
-        </div>
-      </div>`;
+      ${left && right ? `<div class="grid2"><div>${left}</div><div>${right}</div></div>` : `<div class="one">${left || right}</div>`}`;
   }
   function wireOverview() {
     // "Read the brief": open that campaign's brief and take them to it
@@ -377,9 +452,156 @@
       } catch (ex) { btn.disabled = false; toast(ex.message); }
     }));
   }
+  async function requestKit(btn) {
+    btn.disabled = true;
+    try {
+      T = await api('/api/talent/media-kit', { method: 'POST', body: '{}' });
+      showTalent({ focusSel: viewOf() ? '#kitFact' : '#mk' });
+      toast('Sent. The BRXDGE team will let you know when your media kit is live.');
+    } catch (ex) { btn.disabled = false; toast(ex.message); }
+  }
+
+  // ----- Uploads -----
+  // A dialog to send a file for a campaign: from a campaign's "Submit
+  // content", a change the team asked for ("Upload a new version"), or the
+  // phone tab bar (which asks which campaign when there's more than one).
+  let dlg = null, upload = null; // the dialog, and the upload under way
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  function sendFile(c, file, replaces, onProgress) {
+    const ctl = { stopped: false, xhr: null, stop() { this.stopped = true; if (this.xhr) this.xhr.abort(); } };
+    upload = ctl;
+    const halt = () => Object.assign(new Error('Stopped'), { stopped: true });
+    // one piece, with progress as it goes; resolves { status, data } (status 0: no connection)
+    const put = (id, start, blob) => new Promise((resolve) => {
+      const x = new XMLHttpRequest();
+      ctl.xhr = x;
+      x.open('PUT', `${API}/api/talent/uploads/${encodeURIComponent(id)}?start=${start}`);
+      x.setRequestHeader('Authorization', `Bearer ${session.token}`);
+      x.setRequestHeader('Content-Type', 'application/octet-stream');
+      x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(Math.min(0.99, (start + e.loaded) / file.size)); };
+      x.onload = () => { let data = {}; try { data = JSON.parse(x.responseText); } catch (e) { /* not JSON */ } resolve({ status: x.status, data }); };
+      x.onerror = () => resolve({ status: 0, data: {} });
+      x.onabort = () => resolve({ status: -1, data: {} });
+      x.send(blob);
+    });
+    return (async () => {
+      const s = await api(`/api/talent/campaigns/${c.id}/uploads`, { method: 'POST', body: JSON.stringify({ name: file.name, size: file.size, type: file.type, replaces }) });
+      let next = 0, tries = 0;
+      for (;;) {
+        if (ctl.stopped) throw halt();
+        const r = await put(s.id, next, file.slice(next, Math.min(next + s.chunk, file.size)));
+        if (ctl.stopped || r.status === -1) throw halt();
+        if (r.status === 200) {
+          tries = 0;
+          if (r.data.done) return r.data.account;
+          next = r.data.next; onProgress(Math.min(0.99, next / file.size));
+          continue;
+        }
+        if (r.status === 401) { clearSession(); location.replace(`/signin/${session.kind}`); throw halt(); }
+        // out of step (409) or a hiccup on the way: carry on from where the server says
+        if ((r.status === 409 || r.status === 0 || r.status === 502 || r.status === 503 || r.status === 504) && tries < 6) {
+          tries++;
+          if (Number.isInteger(r.data.next)) next = r.data.next;
+          if (r.status !== 409) await wait(Math.min(1000 * 2 ** (tries - 1), 15000));
+          continue;
+        }
+        throw new Error(r.status !== 409 && r.data.error ? r.data.error : 'The upload stopped. Check your connection and try again.');
+      }
+    })().finally(() => { if (upload === ctl) upload = null; });
+  }
+  function openUpload(campId, replaces) {
+    if (!T.uploads) return toast('Uploads are not turned on yet. Send your content to your BRXDGE manager for now.');
+    const live = work(T).mine.filter(canUpload);
+    const c = campId ? live.find((x) => String(x.id) === String(campId)) : live.length === 1 ? live[0] : null;
+    if (campId ? !c : !live.length) return toast('This campaign is not taking uploads right now.');
+    const old = replaces && c ? subsOf(c).find((s) => s.id === replaces && s.state === 'changes') : null;
+    const max = T.uploads.maxBytes;
+    const hint = `Up to ${fmtSize(max)}. It goes to the BRXDGE team in Google Drive.`;
+    if (!dlg) {
+      dlg = document.createElement('dialog');
+      dlg.className = 'updlg';
+      dlg.setAttribute('aria-labelledby', 'upH');
+      document.body.appendChild(dlg);
+      // Esc while a file is going up: keep the dialog (Cancel asks first)
+      dlg.addEventListener('cancel', (e) => { if (upload) e.preventDefault(); });
+      dlg.addEventListener('close', () => { if (upload) upload.stop(); });
+    }
+    dlg.innerHTML = `<form id="upForm" novalidate>
+      <div class="up-hd"><h2 id="upH">${old ? 'Upload a new version' : 'Submit content'}</h2><button class="x" type="button" data-x aria-label="Close">${icon('x')}</button></div>
+      ${c ? `<div class="up-c">${logoTag(c)}<span><b>${esc(c.name)}</b><small>${esc(c.brandName)}</small></span></div>`
+        : `<div class="f"><label for="upCamp">Campaign</label><select id="upCamp">${live.map((x) => `<option value="${x.id}">${esc(x.name)} · ${esc(x.brandName)}</option>`).join('')}</select></div>`}
+      ${old ? `<div class="up-old"><b>This replaces ${esc(old.name)}</b>${old.note ? `<p>The team asked: ${esc(old.note)}</p>` : ''}</div>` : ''}
+      <label class="drop" id="upDrop">${icon('up')}<b id="upPick">Choose a video, photo or PDF</b><small id="upInfo">${esc(hint)}</small><input class="sr" id="upFile" type="file" accept="video/*,image/*,.pdf,application/pdf"></label>
+      <div class="up-pr" id="upPr" hidden><div class="cp-tr" id="upTr" role="progressbar" aria-label="Upload progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="upBar"></i></div><p id="upPct"></p></div>
+      <div class="alert bad" id="upErr" role="alert"></div>
+      <div class="cp-acts"><button class="btn" type="submit" id="upGo">${icon('up')}Upload</button><button class="btn ghost" type="button" data-x>Cancel</button></div>
+    </form>`;
+    const q = (s) => dlg.querySelector(s);
+    const form = q('#upForm'), input = q('#upFile'), drop = q('#upDrop'), err = q('#upErr'), go = q('#upGo');
+    const fail = (msg) => { err.textContent = msg; err.classList.add('on'); };
+    const picked = () => {
+      const f = input.files[0];
+      err.classList.remove('on');
+      drop.classList.toggle('has', !!f);
+      q('#upPick').textContent = f ? f.name : 'Choose a video, photo or PDF';
+      q('#upInfo').textContent = f ? `${fmtSize(f.size)} · Choose again to change it` : hint;
+      if (f && f.size > max) fail(`That file is ${fmtSize(f.size)}. The most you can upload at once is ${fmtSize(max)}.`);
+    };
+    input.addEventListener('change', picked);
+    drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+    drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+    drop.addEventListener('drop', (e) => {
+      e.preventDefault(); drop.classList.remove('over');
+      if (upload || !e.dataTransfer.files.length) return;
+      input.files = e.dataTransfer.files; picked();
+    });
+    dlg.querySelectorAll('[data-x]').forEach((b) => b.addEventListener('click', () => {
+      if (upload && !confirm('Stop this upload? You can start it again later.')) return;
+      dlg.close();
+    }));
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (upload) return;
+      const f = input.files[0];
+      err.classList.remove('on');
+      if (!f) { fail('Choose a file first.'); input.focus(); return; }
+      if (f.size > max) { fail(`That file is ${fmtSize(f.size)}. The most you can upload at once is ${fmtSize(max)}.`); return; }
+      const camp = c || live.find((x) => String(x.id) === q('#upCamp').value);
+      const lock = (on) => {
+        go.disabled = on; input.disabled = on; drop.classList.toggle('off', on);
+        if (q('#upCamp')) q('#upCamp').disabled = on;
+        q('#upPr').hidden = !on;
+        dlg.querySelector('.cp-acts [data-x]').textContent = on ? 'Stop upload' : 'Cancel';
+      };
+      const bar = q('#upBar'), tr = q('#upTr'), pct = q('#upPct');
+      const show = (p) => {
+        const n = Math.floor(p * 100);
+        bar.style.width = `${n}%`; tr.setAttribute('aria-valuenow', String(n));
+        pct.textContent = `Uploading… ${n}% · ${fmtSize(Math.round(f.size * p))} of ${fmtSize(f.size)}. Keep this page open.`;
+      };
+      lock(true); show(0);
+      try {
+        const account = await sendFile(camp, f, old ? old.id : null, show);
+        T = account;
+        dlg.close();
+        showTalent({ focusId: camp.id });
+        toast(old ? 'New version sent. The BRXDGE team will review it.' : 'Uploaded. The BRXDGE team will review it.');
+      } catch (ex) {
+        if (ex.stopped) return;
+        lock(false); fail(ex.message);
+      }
+    });
+    dlg.showModal();
+    (c ? input : q('#upCamp')).focus();
+  }
+  // leaving while a file is going up: ask first
+  window.addEventListener('beforeunload', (e) => { if (upload) { e.preventDefault(); e.returnValue = ''; } });
 
   // ----- Profile -----
   function profileView(a) {
+    const kit = a.profile ? `<a href="/?talent=${encodeURIComponent(a.profile.slug)}">View it</a>`
+      : a.mediaKitRequestedAt ? `Requested ${esc(fmtDate(a.mediaKitRequestedAt))}`
+      : a.status === 'approved' ? '<button class="btn ghost sm" type="button" data-kit>Request one</button>' : 'Once you are approved';
     return `${pageHead('Profile', 'Your details, password and account.')}
       <div class="grid2">
         <div>
@@ -406,7 +628,7 @@
             <dl class="facts">
               <div><dt>Status</dt><dd><span class="badge ${esc(a.status)}">${esc(BADGE[a.status] || a.status)}</span></dd></div>
               <div><dt>Member since</dt><dd>${esc(fmtDate(a.createdAt))}</dd></div>
-              <div><dt>Media kit</dt><dd>${a.profile ? `<a href="/?talent=${encodeURIComponent(a.profile.slug)}">View it</a>` : 'Not live yet'}</dd></div>
+              <div><dt>Media kit</dt><dd id="kitFact" tabindex="-1">${kit}</dd></div>
             </dl>
             <p class="more"><button class="btn ghost sm" type="button" data-signout>${icon('out')}Sign out</button></p>
           </section>
@@ -439,10 +661,7 @@
     const { mine } = work(a);
     const live = mine.filter((c) => LIVE.includes(c.status));
     const done = mine.filter((c) => c.status === 'completed').length;
-    const sub = mine.reduce((n, c) => n + c.submitted, 0);
-    const appr = mine.reduce((n, c) => n + c.approved, 0);
-    const next = live.slice().sort(byDue)[0];
-    const nd = next ? ymd(next.deadline) : null;
+    const tot = totals(mine);
     const brands = new Map();
     const brand = (name, logo) => {
       const k = String(name || '').trim().toLowerCase();
@@ -453,25 +672,27 @@
     };
     mine.forEach((c) => { const b = brand(c.brandName, c.brandLogo); if (b) b.camps++; });
     a.campaigns.forEach((r) => { const b = brand(r.brandName, ''); if (b) b.reports++; });
-    const tile = (label, value, note) => `<div class="stat"><span>${label}</span><b class="disp">${value}</b><small>${note}</small></div>`;
     return `${pageHead('Summary', 'Your work with BRXDGE so far.')}
       <div class="stats">
         ${tile('Campaigns', mine.length, `${live.length} live · ${done} done`)}
-        ${tile('Submitted', sub, sub === 1 ? 'piece of content' : 'pieces of content')}
-        ${tile('Approved', appr, sub ? `${Math.round(appr / sub * 100)}% of what you submitted` : 'Nothing submitted yet')}
-        ${tile('Next deadline', nd ? esc(nd.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })) : '—', next ? esc([next.name, due(next)[0].split(' · ')[1]].filter(Boolean).join(' · ')) : 'No live campaigns')}
+        ${tile('Submitted', tot.sub, tot.sub === 1 ? 'piece of content' : 'pieces of content')}
+        ${tile('Approved', tot.appr, tot.sub ? `${Math.round(tot.appr / tot.sub * 100)}% of what you submitted` : 'Nothing submitted yet')}
+        ${tile('Earned', esc(money(tot.earned)), tot.paid ? 'Approved posts × each campaign’s pay' : 'Pay is set per campaign')}
       </div>
       <div class="grid2">
         <div><section class="card">
           <h2>By campaign</h2>
-          <p class="sub">Submitted and approved counts come from the BRXDGE team.</p>
+          <p class="sub">Counts come from the BRXDGE team’s reviews.</p>
           ${mine.length ? `<div class="srows">${mine.map((c) => {
             const [d, late] = due(c);
             return `<div class="srow">
               <span class="srow-c">${logoTag(c)}<span><b>${esc(c.name)}</b><small>${esc(c.brandName)}</small>${d ? `<small class="${late}">${esc(d.replace(/^Due /, ''))}</small>` : ''}</span></span>
               <span class="cp-st ${esc(c.status)}">${esc(TST[c.status] || c.status)}</span>
-              <span class="num"><b>${c.submitted}</b><small>submitted</small></span>
-              <span class="num"><b>${c.approved}</b><small>approved</small></span>
+              <span class="nums">
+                <span class="num"><b>${c.submitted}</b><small>submitted</small></span>
+                <span class="num"><b>${c.approved}</b><small>approved</small></span>
+                <span class="num"><b>${c.pay ? esc(money(c.earned)) : '—'}</b><small>earned</small></span>
+              </span>
             </div>`;
           }).join('')}</div>` : `<p class="empty">${a.status === 'approved' ? 'Your numbers fill in once you are on a campaign.' : 'Your numbers fill in once you are approved and on a campaign.'}</p>`}
         </section></div>
@@ -483,9 +704,30 @@
       </div>`;
   }
 
+  // ----- Phones: a tab bar at the bottom (hidden on wider screens) -----
+  function tabBar(v) {
+    let nav = $('#tabs');
+    if (!nav) {
+      nav = document.createElement('nav');
+      nav.id = 'tabs'; nav.className = 'tabs'; nav.setAttribute('aria-label', 'Your account');
+      document.body.appendChild(nav);
+      document.body.classList.add('has-tabs');
+      nav.addEventListener('click', (e) => {
+        if (e.target.closest('[data-up-any]')) { openUpload(null, null); return; }
+        const a = e.target.closest('a[href^="#"]');
+        // the page they're already on: no hash change, so take them to its top
+        if (a && (a.hash === location.hash || (!viewOf() && a.dataset.view === ''))) { e.preventDefault(); pageTop(); }
+      });
+    }
+    const tab = (href, view, ic, label) => `<a href="${href}" data-view="${view}"${view === v ? ' aria-current="page"' : ''}>${icon(ic)}<span>${label}</span></a>`;
+    const up = work(T).mine.some(canUpload) ? `<button class="tab-up" type="button" data-up-any>${icon('up')}<span>Submit</span></button>` : '';
+    nav.innerHTML = `${tab('#overview', '', 'home', 'Home')}${tab('#summary', 'summary', 'chart', 'Summary')}${up}${tab('#activity', 'activity', 'pulse', 'Activity')}${tab('#profile', 'profile', 'user', 'Profile')}`;
+  }
+
   function showTalent(opts = {}) {
     const v = viewOf();
     markView(v);
+    tabBar(v);
     document.title = `${v ? PAGES[v] : 'Your account'} | BRXDGE`;
     main.innerHTML = v === 'profile' ? profileView(T) : v === 'activity' ? activityView(T) : v === 'summary' ? summaryView(T) : overviewView(T);
     if (v === 'profile') wireProfile();
@@ -493,10 +735,18 @@
     if (!v && welcome) { welcome = false; history.replaceState(null, '', '/account'); }
     if (opts.moved) pageTop();
     if (opts.focusId) { const el = document.getElementById(`tc-${opts.focusId}`); if (el) { el.scrollIntoView({ block: 'center' }); el.focus({ preventScroll: true }); } }
+    if (opts.focusSel) { const el = main.querySelector(opts.focusSel); if (el) el.focus(); }
   }
   function startTalent(a) {
     T = a;
     header(a.name, a.email, TALENT_MENU);
+    // buttons on any talent page: send content, ask for a media kit
+    main.addEventListener('click', (e) => {
+      const up = e.target.closest('[data-up]');
+      if (up) { openUpload(up.dataset.up, up.dataset.replaces || null); return; }
+      const kit = e.target.closest('[data-kit]');
+      if (kit && !kit.disabled) requestKit(kit);
+    });
     showTalent();
     window.addEventListener('hashchange', () => showTalent({ moved: true }));
   }

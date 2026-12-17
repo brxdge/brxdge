@@ -481,6 +481,50 @@ if (!brandAccountColumns.includes('passwordChangedAt')) {
   db.exec(`ALTER TABLE brand_accounts ADD COLUMN passwordChangedAt TEXT`);
 }
 
+// Pay and submissions (campaigns.js, portal.js, drive.js):
+//   payCents      what a creator earns per approved post, in cents (CAD);
+//                 creators see it, brands never do
+//   driveFolderId / driveFolderUrl / driveError
+//                 the campaign's Google Drive folder for submissions, or why
+//                 it couldn't be made
+//   submissions   JSON array of { id, ref, by, name, size, mime, fileId,
+//                 link, at, state: 'submitted' | 'approved' | 'changes' |
+//                 'replaced', note, reviewedBy, reviewedAt }, oldest first
+// A creator's own Drive folder is kept on their entry in `creators`
+// (folderId). talent_accounts.mediaKitRequestedAt: when a creator without a
+// media kit asked the team to make one.
+if (!workspaceCampaignColumns.includes('payCents')) {
+  db.exec(`ALTER TABLE workspace_campaigns ADD COLUMN payCents INTEGER NOT NULL DEFAULT 0`);
+}
+if (!workspaceCampaignColumns.includes('driveFolderId')) {
+  db.exec(`ALTER TABLE workspace_campaigns ADD COLUMN driveFolderId TEXT`);
+  db.exec(`ALTER TABLE workspace_campaigns ADD COLUMN driveFolderUrl TEXT`);
+  db.exec(`ALTER TABLE workspace_campaigns ADD COLUMN driveError TEXT`);
+}
+if (!workspaceCampaignColumns.includes('submissions')) {
+  db.exec(`ALTER TABLE workspace_campaigns ADD COLUMN submissions TEXT NOT NULL DEFAULT '[]'`);
+}
+if (!talentAccountColumns.includes('mediaKitRequestedAt')) {
+  db.exec(`ALTER TABLE talent_accounts ADD COLUMN mediaKitRequestedAt TEXT`);
+}
+// An upload in progress: Google's resumable session for it, and how many
+// bytes have reached Drive. Deleted when it finishes, or after a week.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS drive_uploads (
+    id          TEXT PRIMARY KEY,
+    accountId   INTEGER NOT NULL,
+    campaignId  INTEGER NOT NULL,
+    ref         TEXT NOT NULL,
+    session     TEXT NOT NULL,
+    name        TEXT NOT NULL,
+    size        INTEGER NOT NULL,
+    mime        TEXT NOT NULL DEFAULT '',
+    replaces    TEXT,
+    received    INTEGER NOT NULL DEFAULT 0,
+    createdAt   TEXT NOT NULL
+  );
+`);
+
 // A small helper matching the shape better-sqlite3's db.transaction() gave
 // us, since node:sqlite's DatabaseSync doesn't have that convenience
 // built in — this just wraps a function in BEGIN/COMMIT/ROLLBACK.
