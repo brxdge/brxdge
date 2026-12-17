@@ -159,6 +159,8 @@ async function sendPortalEmail({ to, subject, text }) {
 // this file (hoisted), shared so the Campaign Workspace shows the same roster
 // and reach numbers as the rest of the site.
 require('./portal')(app, { db, requireAuth, sendEmail: RESEND_API_KEY ? sendPortalEmail : null, getFullRoster, parseFollowers });
+// Campaign Workspace campaigns (staff only): talent-backend/campaigns.js
+require('./campaigns')(app, { db, requireAuth });
 
 // --- ROUTES ---
 
