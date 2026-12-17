@@ -1,0 +1,172 @@
+// campaigns.js — the Campaign Workspace's own campaigns (staff.html →
+// Campaigns): brief, review checklist, deadline, owner, platforms, status and
+// the creators on each one with how much they've submitted and had approved.
+// Stored in workspace_campaigns (see db.js). Staff only: every route here
+// uses requireAuth.
+//
+// Creators are changed one at a time (add, update counts, remove) instead of
+// saving the whole list, so two teammates working on the same campaign
+// don't overwrite each other.
+
+const STATUSES = ['draft', 'active', 'review', 'wrapping', 'completed'];
+const PLATFORMS = ['TikTok', 'Instagram Reels', 'Instagram Stories', 'Instagram posts', 'YouTube', 'YouTube Shorts', 'Twitch', 'Facebook', 'X / Twitter', 'Snapchat', 'Other'];
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_COUNT = 1000;
+
+module.exports = function registerCampaigns(app, { db, requireAuth }) {
+  const nowIso = () => new Date().toISOString();
+  const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+  const list = (raw) => { try { const v = JSON.parse(raw || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
+  const shape = (r) => r && ({ ...r, platforms: list(r.platforms), requirements: list(r.requirements), creators: list(r.creators) });
+  const q = {
+    all: db.prepare(`SELECT * FROM workspace_campaigns ORDER BY id DESC`),
+    byId: db.prepare(`SELECT * FROM workspace_campaigns WHERE id = ?`),
+    setCreators: db.prepare(`UPDATE workspace_campaigns SET creators = ?, updatedAt = ? WHERE id = ?`),
+    manager: db.prepare(`SELECT 1 FROM managers WHERE username = ?`),
+    report: db.prepare(`SELECT 1 FROM campaign_reports WHERE id = ?`),
+    rosterName: db.prepare(`SELECT name FROM talents WHERE id = ?`),
+    accountName: db.prepare(`SELECT name FROM talent_accounts WHERE id = ?`),
+  };
+  const find = (id) => q.byId.get(Number(id));
+
+  // The editable fields in a request body. With `partial` (an update), only
+  // what was sent; otherwise (a new campaign) every field, with defaults.
+  function readFields(b, partial) {
+    const f = {};
+    const has = (k) => !partial || Object.prototype.hasOwnProperty.call(b, k);
+    if (has('name')) {
+      f.name = text(b.name, 120);
+      if (!f.name) return { error: 'Add a campaign name.', field: 'name' };
+    }
+    if (has('brandName')) {
+      f.brandName = text(b.brandName, 120);
+      if (!f.brandName) return { error: 'Add the brand or client.', field: 'brandName' };
+    }
+    if (has('approver')) f.approver = text(b.approver, 120);
+    if (has('deadline')) {
+      f.deadline = text(b.deadline, 10);
+      if (f.deadline && (!DATE_RE.test(f.deadline) || Number.isNaN(Date.parse(f.deadline)))) return { error: 'Pick a date for the deadline.', field: 'deadline' };
+    }
+    if (has('deliverables')) {
+      const n = b.deliverables === '' || b.deliverables == null ? 0 : Number(b.deliverables);
+      if (!Number.isInteger(n) || n < 0 || n > 10000) return { error: 'Use a whole number, like 20.', field: 'deliverables' };
+      f.deliverables = n;
+    }
+    if (has('owner')) {
+      f.owner = text(b.owner, 60);
+      if (f.owner && !q.manager.get(f.owner)) return { error: 'Pick someone on the team.', field: 'owner' };
+    }
+    if (has('platforms')) f.platforms = JSON.stringify([...new Set((Array.isArray(b.platforms) ? b.platforms : []).filter((p) => PLATFORMS.includes(p)))]);
+    if (has('brief')) f.brief = text(b.brief, 4000);
+    if (has('requirements')) {
+      const reqs = (Array.isArray(b.requirements) ? b.requirements : []).map((x) => text(x, 200)).filter(Boolean);
+      if (reqs.length > 30) return { error: 'Keep the checklist to 30 lines or fewer.', field: 'requirements' };
+      f.requirements = JSON.stringify(reqs);
+    }
+    if (partial && has('status')) {
+      if (!STATUSES.includes(b.status)) return { error: 'That status isn\'t one we know.' };
+      f.status = b.status;
+    }
+    if (partial && has('reportId')) {
+      f.reportId = b.reportId ? String(b.reportId) : null;
+      if (f.reportId && !q.report.get(f.reportId)) return { error: 'That brand report no longer exists.' };
+    }
+    return { f };
+  }
+
+  app.get('/api/staff/campaigns', requireAuth, (req, res) => {
+    res.json(q.all.all().map(shape));
+  });
+
+  app.post('/api/staff/campaigns', requireAuth, (req, res) => {
+    const { f, error, field } = readFields(req.body || {}, false);
+    if (error) return res.status(400).json({ error, field });
+    const now = nowIso();
+    const info = db.prepare(`
+      INSERT INTO workspace_campaigns (name, brandName, approver, deadline, deliverables, owner, platforms, brief, requirements, status, creators, createdBy, createdAt, updatedAt)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', '[]', ?, ?, ?)
+    `).run(f.name, f.brandName, f.approver, f.deadline, f.deliverables, f.owner, f.platforms, f.brief, f.requirements, req.session.username || '', now, now);
+    res.json({ ok: true, campaign: shape(find(info.lastInsertRowid)) });
+  });
+
+  app.post('/api/staff/campaigns/:id', requireAuth, (req, res) => {
+    const c = find(req.params.id);
+    if (!c) return res.status(404).json({ error: 'That campaign no longer exists.' });
+    const { f, error, field } = readFields(req.body || {}, true);
+    if (error) return res.status(400).json({ error, field });
+    const keys = Object.keys(f); // only names readFields() sets, never user input
+    if (keys.length) {
+      db.prepare(`UPDATE workspace_campaigns SET ${keys.map((k) => `${k} = ?`).join(', ')}, updatedAt = ? WHERE id = ?`)
+        .run(...keys.map((k) => f[k]), nowIso(), c.id);
+    }
+    res.json({ ok: true, campaign: shape(find(c.id)) });
+  });
+
+  app.delete('/api/staff/campaigns/:id', requireAuth, (req, res) => {
+    db.prepare(`DELETE FROM workspace_campaigns WHERE id = ?`).run(Number(req.params.id));
+    res.json({ ok: true });
+  });
+
+  // ---- creators on a campaign ----
+  // ref: 'r:<talents.id>' (a roster profile) or 'a:<talent_accounts.id>' (a
+  // talent login with no roster profile). The name is kept too, so the
+  // campaign still reads right if the profile or login is later removed.
+  function nameFor(ref) {
+    const m = /^([ra]):(.{1,80})$/.exec(String(ref || ''));
+    if (!m) return null;
+    const row = m[1] === 'r' ? q.rosterName.get(m[2]) : q.accountName.get(Number(m[2]));
+    return row ? row.name : null;
+  }
+
+  app.post('/api/staff/campaigns/:id/creators', requireAuth, (req, res) => {
+    const c = find(req.params.id);
+    if (!c) return res.status(404).json({ error: 'That campaign no longer exists.' });
+    const creators = list(c.creators);
+    const refs = Array.isArray((req.body || {}).refs) ? req.body.refs.map(String) : [];
+    let added = 0;
+    refs.forEach((ref) => {
+      if (creators.some((x) => x.ref === ref)) return;
+      const name = nameFor(ref);
+      if (!name) return;
+      creators.push({ ref, name, submitted: 0, approved: 0 });
+      added++;
+    });
+    if (!added) return res.status(400).json({ error: 'Pick someone who isn\'t on this campaign yet.' });
+    q.setCreators.run(JSON.stringify(creators), nowIso(), c.id);
+    res.json({ ok: true, added });
+  });
+
+  // Body: { submitted } or { approved }. Approved can't be more than
+  // submitted: raising approved raises submitted with it, and lowering
+  // submitted lowers approved with it.
+  app.post('/api/staff/campaigns/:id/creators/:ref', requireAuth, (req, res) => {
+    const c = find(req.params.id);
+    if (!c) return res.status(404).json({ error: 'That campaign no longer exists.' });
+    const creators = list(c.creators);
+    const x = creators.find((y) => y.ref === req.params.ref);
+    if (!x) return res.status(404).json({ error: 'They\'re no longer on this campaign.' });
+    const b = req.body || {};
+    const count = (v) => { const n = Number(v); return Number.isInteger(n) && n >= 0 && n <= MAX_COUNT ? n : null; };
+    if ('approved' in b) {
+      const n = count(b.approved);
+      if (n === null) return res.status(400).json({ error: 'Use a whole number.' });
+      x.approved = n;
+      x.submitted = Math.max(x.submitted || 0, n);
+    } else if ('submitted' in b) {
+      const n = count(b.submitted);
+      if (n === null) return res.status(400).json({ error: 'Use a whole number.' });
+      x.submitted = n;
+      x.approved = Math.min(x.approved || 0, n);
+    }
+    q.setCreators.run(JSON.stringify(creators), nowIso(), c.id);
+    res.json({ ok: true, creator: x });
+  });
+
+  app.delete('/api/staff/campaigns/:id/creators/:ref', requireAuth, (req, res) => {
+    const c = find(req.params.id);
+    if (!c) return res.status(404).json({ error: 'That campaign no longer exists.' });
+    const creators = list(c.creators).filter((x) => x.ref !== req.params.ref);
+    q.setCreators.run(JSON.stringify(creators), nowIso(), c.id);
+    res.json({ ok: true });
+  });
+};

@@ -7,7 +7,9 @@
    window.open() starts with a copy of the opener's sessionStorage).
    Without a token it sends staff to /signin/staff?next=staff, which
    brings them back here after signing in.
-   Pages: Overview, Creators and pages, Brands, Campaigns, Inbox, Team.
+   Pages: Overview, Creators and pages, Brands, Campaigns, Reports, Inbox,
+   Team. Campaigns are the team's own (GET /api/staff/campaigns,
+   talent-backend/campaigns.js); Reports are the brand reports.
    ========================================================= */
 (function () {
   'use strict';
@@ -38,6 +40,10 @@
     ok: '<path d="M5 12l5 5 9-10"/>',
     wa: '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/>',
     rc: '<path d="M2 12h3l3-8 4 16 3-8h7"/>',
+    rp: '<rect x="3.5" y="3.5" width="17" height="17" rx="2.5"/><path d="M8 16v-4M12 16V8M16 16v-6"/>',
+    mo: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',
+    sr: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
+    ls: '<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>',
   };
   const ico = (k, c = 'i') => `<svg class="${c}" viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>`;
   const ini = (n) => String(n || '?').split(/\s+/).map((w) => w[0] || '').join('').replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() || '?';
@@ -89,12 +95,18 @@
 
   /* ---------- state ---------- */
   let D = null;
-  const ui = { page: 'overview', q: '', f: { creators: 'all', brands: 'all' }, drawer: null };
-  const PAGES = ['overview', 'creators', 'brands', 'campaigns', 'inbox', 'team'];
-  const TITLES = { overview: 'Overview', creators: 'Creators and pages', brands: 'Brands', campaigns: 'Campaigns', inbox: 'Inbox', team: 'Team', search: 'Search' };
+  const VIEW_KEY = 'brxdge-staff-cview';
+  let savedView = 'list';
+  try { savedView = localStorage.getItem(VIEW_KEY) === 'grid' ? 'grid' : 'list'; } catch (e) { /* storage blocked */ }
+  // cq/csort/cview: the Campaigns page's own search box, sort and list/grid view
+  const ui = { page: 'overview', q: '', f: { creators: 'all', brands: 'all', campaigns: 'all' }, cq: '', csort: 'deadline', cview: savedView, drawer: null };
+  const PAGES = ['overview', 'creators', 'brands', 'campaigns', 'reports', 'inbox', 'team'];
+  const TITLES = { overview: 'Overview', creators: 'Creators and pages', brands: 'Brands', campaigns: 'Campaigns', reports: 'Reports', inbox: 'Inbox', team: 'Team', search: 'Search' };
 
   async function load() {
-    D = await api('/api/staff/workspace');
+    const [w, campaigns] = await Promise.all([api('/api/staff/workspace'), api('/api/staff/campaigns')]);
+    D = w;
+    D.campaigns = campaigns;
     const rosterById = new Map(D.roster.map((r) => [r.id, r]));
     D.rosterById = rosterById;
     D.linked = new Map();
@@ -133,13 +145,15 @@
   const lnk = (p, t = 'View all') => `<button class="lnk" type="button" data-page="${p}">${t} ${ico('ar')}</button>`;
   const hello = (t, s, btns = '') => `<div class="hello"><div><h1 class="disp">${t}</h1><p>${s}</p></div>${btns ? `<div class="btns">${btns}</div>` : ''}</div>`;
   function kpis(list) {
-    return `<div class="kpis" style="--k:${list.length}">${list.map((k) => `<button type="button" class="kpi ${k.warn ? 'warn' : ''}" data-page="${k.p}"><span class="t"><span>${k.l}</span><span class="ic">${ico(k.i)}</span></span><b>${k.v}</b><span class="d">${k.d}</span></button>`).join('')}</div>`;
+    return `<div class="kpis" style="--k:${list.length}">${list.map((k) => `<button type="button" class="kpi ${k.warn ? 'warn' : k.dwarn ? 'dwarn' : ''}" data-page="${k.p}"><span class="t"><span>${k.l}</span><span class="ic">${ico(k.i)}</span></span><b>${k.v}</b><span class="d">${k.d}</span></button>`).join('')}</div>`;
   }
   function filters(key, opts) {
     return `<div class="filters" role="group" aria-label="Filter">${opts.map(([k, l, n]) => `<button type="button" class="${ui.f[key] === k ? 'on' : ''}" data-f="${key}:${k}" aria-pressed="${ui.f[key] === k}">${l}<em>${n}</em></button>`).join('')}</div>`;
   }
   const btnAdd = (what) => what === 'campaign'
     ? `<button class="btn dk" type="button" data-act="campaign-add">+ Add campaign</button>`
+    : what === 'report'
+      ? `<button class="btn dk" type="button" data-act="report-add">+ Add brand report</button>`
     : what === 'creator'
       ? `<button class="btn dk" type="button" data-act="creator-add">+ Add creator</button>`
       : `<button class="btn${what === 'brand-dk' ? ' dk' : ''}" type="button" data-act="brand-add">+ Add brand login</button>`;
@@ -152,7 +166,10 @@
       const totalReach = D.roster.reduce((n, r) => n + reach(r), 0);
       const activeBrands = D.brands.filter((b) => b.active);
       const brandsMonth = activeBrands.filter((b) => Date.now() - ts(b.lastLoginAt) < 30 * DAY).length;
-      const posts = D.reports.reduce((n, r) => n + r.postCount, 0);
+      const live = D.campaigns.filter((c) => LIVE.includes(c.status));
+      const dueWeek = live.filter((c) => { const n = daysLeft(c.deadline); return n !== null && n >= 0 && n <= 7; }).length;
+      const drafts = D.campaigns.filter((c) => c.status === 'draft').length;
+      const overdue = live.filter((c) => { const n = daysLeft(c.deadline); return n !== null && n < 0; }).length;
       const visible = D.roster.filter((r) => !r.hidden).length;
       let h = hello(`${greet()}, ${esc(D.me)}`, 'Here is who is waiting on you, and how BRXDGE creators, brands and campaigns are doing.', btnAdd('campaign'));
       h += kpis([
@@ -161,7 +178,7 @@
         { l: 'Combined reach', v: fmtNum(totalReach), d: 'Followers across platforms', i: 'rc', p: 'creators' },
         { l: 'Talent logins', v: approved.length, d: `${linkedApproved.length} linked to a media kit`, i: 'mk', p: 'creators' },
         { l: 'Brand logins', v: activeBrands.length, d: `${brandsMonth} signed in this month`, i: 'br', p: 'brands' },
-        { l: 'Campaign reports', v: D.reports.length, d: `${plural(posts, 'post')} tracked`, i: 'cp', p: 'campaigns' },
+        { l: 'Live campaigns', v: live.length, d: overdue ? `${overdue} past the deadline` : dueWeek ? `${dueWeek} due in the next 7 days` : plural(drafts, 'draft'), i: 'cp', dwarn: overdue > 0, p: 'campaigns' },
       ]);
       const waiting = D.pending.slice(0, 6).map((a) => {
         const c = byKey('a' + a.id);
@@ -172,9 +189,10 @@
       const decided = approved.length + declined.length;
       const pipe = `<div class="pad">${st(1, 'Talent accounts', total, '#141414')}${st(2, 'Waiting for review', D.pending.length, '#D9A63A')}${st(3, 'Approved', approved.length, '#2E9E68')}${st(4, 'Linked to a media kit', linkedApproved.length, '#5B8FC9')}${st(5, 'Declined', declined.length, '#C9705B')}<div class="rates"><div>Approval rate<b>${decided ? Math.round(approved.length / decided * 100) + '%' : '—'}</b></div><div>Roster with a login<b>${D.roster.length ? Math.round(D.linked.size / D.roster.length * 100) + '%' : '—'}</b></div></div></div>`;
       h += `<div class="cols">${card('Waiting for review', 'Talent who signed up on the site', waiting || empty('All caught up', 'New talent sign-ups land here first.'), D.pending.length ? lnk('creators', `View all ${D.pending.length}`) : '')}${card('Talent pipeline', 'From sign-up to a live media kit', pipe, `<span class="cnt">${plural(total, 'account')}</span>`)}</div>`;
-      const recent = D.reports.slice().sort((a, b) => ts(b.updatedAt) - ts(a.updatedAt)).slice(0, 5)
-        .map((r) => `<div class="row" data-page="campaigns" role="button" tabindex="0">${logo(r)}<div class="info"><b>${esc(r.title || r.brandName)}</b><small>${esc(r.brandName)} · ${plural(r.creators.length, 'creator')} · ${plural(r.postCount, 'post')}</small></div><span class="ago">${esc(ago(r.updatedAt))}</span></div>`).join('');
-      h += `<div class="cols">${card('Recent campaigns', 'Brand reports, most recently updated first', recent || empty('No campaigns yet', 'Add a campaign to make a private report for a brand.', 'cp'), D.reports.length ? lnk('campaigns') : '')}${card('Activity', 'Latest across BRXDGE', activity())}</div>`;
+      // what's due next: live and draft campaigns with a deadline, soonest first
+      const upcoming = D.campaigns.filter((c) => c.status !== 'completed' && c.deadline).sort((x, y) => x.deadline.localeCompare(y.deadline)).slice(0, 5)
+        .map((c) => { const [due, late] = dueText(c); return `<div class="row" data-camp="${c.id}" role="button" tabindex="0">${blogo(c.brandName)}<div class="info"><b>${esc(c.name)}</b><small>${esc(c.brandName)} · ${esc(fmtDay(c.deadline, false))} · <span class="${late}">${due}</span></small></div>${cchip(c.status)}</div>`; }).join('');
+      h += `<div class="cols">${card('Upcoming deadlines', 'Campaigns that aren’t finished, soonest first', upcoming || empty(D.campaigns.length ? 'Nothing due' : 'No campaigns yet', D.campaigns.length ? 'Campaigns with a final deadline show up here.' : 'Start one with Add campaign.', 'cp'), D.campaigns.length ? lnk('campaigns') : '')}${card('Activity', 'Latest across BRXDGE', activity())}</div>`;
       return h;
     },
 
@@ -214,21 +232,34 @@
     },
 
     campaigns() {
+      const all = D.campaigns;
+      const n = (k) => all.filter((c) => k === 'all' || c.status === k).length;
+      const live = all.filter((c) => LIVE.includes(c.status)).length;
+      return hello('Campaigns', ui.q ? `Results for “${esc(ui.q)}”` : all.length ? `${plural(all.length, 'campaign')} · ${live} live` : 'Plan each campaign: the brief, the checklist, who’s on it and when it’s due.', btnAdd('campaign'))
+        + filters('campaigns', [['all', 'All', n('all')], ['active', 'Active', n('active')], ['review', 'In review', n('review')], ['wrapping', 'Wrapping up', n('wrapping')], ['draft', 'Draft', n('draft')], ['completed', 'Completed', n('completed')]])
+        + `<div class="ctools"><label class="csrch">${ico('sr')}<input id="cq" type="search" placeholder="Search campaigns or brands" aria-label="Search campaigns or brands" autocomplete="off" value="${esc(ui.cq)}"></label>`
+        + `<select id="csort" class="csort" aria-label="Sort campaigns">${[['deadline', 'Deadline'], ['newest', 'Newest'], ['name', 'Name'], ['brand', 'Brand'], ['progress', 'Progress']].map(([k, l]) => `<option value="${k}" ${ui.csort === k ? 'selected' : ''}>Sort: ${l}</option>`).join('')}</select>`
+        + `<div class="vtog" role="group" aria-label="View">${[['list', 'List', 'ls'], ['grid', 'Grid', 'ov']].map(([k, l, i]) => `<button type="button" data-view="${k}" aria-pressed="${ui.cview === k}" aria-label="${l} view" title="${l} view">${ico(i)}</button>`).join('')}</div></div>`
+        + `<div id="clist">${campList()}</div>`;
+    },
+
+    reports() {
       const list = D.reports.filter(rMatch).sort((a, b) => ts(b.updatedAt) - ts(a.updatedAt));
       const cards = list.map((r) => {
         const logins = D.brands.filter((b) => b.reportIds.includes(r.id)).length;
+        const camp = D.campaigns.find((c) => c.reportId === r.id);
         const more = r.creators.length - 6;
         return `
         <article class="cc">
           <div class="tp"><span class="ch n">${esc(r.brandName || 'Brand')}</span><span class="muted" style="font-size:13px">Updated ${esc(date(r.updatedAt, false))}</span></div>
-          <div class="who">${logo(r)}<div><h3>${esc(r.title || r.brandName || 'Untitled report')}</h3><small>${esc(r.slug ? `${location.host}/${r.slug}-report` : '')}</small></div></div>
+          <div class="who">${logo(r)}<div><h3>${esc(r.title || r.brandName || 'Untitled report')}</h3><small>${esc(r.slug ? `${location.host}/${r.slug}-report` : '')}</small>${camp ? `<small>Campaign: <button type="button" class="nm" data-camp="${camp.id}">${esc(camp.name)}</button></small>` : ''}</div></div>
           <div class="nums"><div><b>${r.creators.length}</b>Creators</div><div><b>${r.postCount}</b>Posts</div><div><b>${logins}</b>Brand logins</div></div>
           ${r.creators.length ? `<div class="cast">${r.creators.slice(0, 6).map((n) => av(n, '', 's')).join('')}${more > 0 ? `<small>+${more} more</small>` : ''}</div>` : ''}
           <div class="acts"><button class="btn dk sm" type="button" data-act="report-open" data-id="${esc(r.id)}">Open report</button><button class="btn sm" type="button" data-act="report-copy" data-id="${esc(r.id)}">Copy link</button></div>
         </article>`;
       }).join('');
-      return hello('Campaigns', ui.q ? `Results for “${esc(ui.q)}”` : 'Every brand report: who posted, and who can open it.', btnAdd('campaign'))
-        + (list.length ? `<div class="cgrid">${cards}</div>` : `<section class="card">${empty('No campaigns here', D.reports.length ? 'No reports match your search.' : 'Add a campaign to make a private report for a brand.', 'cp')}</section>`);
+      return hello('Reports', ui.q ? `Results for “${esc(ui.q)}”` : 'Every brand report: who posted, and who can open it.', btnAdd('report'))
+        + (list.length ? `<div class="cgrid">${cards}</div>` : `<section class="card">${empty('No reports here', D.reports.length ? 'No reports match your search.' : 'Add a brand report to share a campaign’s results with the brand.', 'rp')}</section>`);
     },
 
     inbox() {
@@ -253,19 +284,21 @@
 
     search() {
       const cs = D.creators.filter(cMatch).slice(0, 8), bs = D.brands.filter(bMatch).slice(0, 8), rs = D.reports.filter(rMatch).slice(0, 8);
+      const ks = D.campaigns.filter((c) => matchQ(campText(c))).slice(0, 8);
+      const kp = ks.map((c) => `<div class="row" data-camp="${c.id}" role="button" tabindex="0">${blogo(c.brandName)}<div class="info"><b>${esc(c.name)}</b><small>${esc(c.brandName)}</small></div>${cchip(c.status)}</div>`).join('');
       const cr = cs.map((c) => `<div class="row" data-open="${c.key}" role="button" tabindex="0">${av(cName(c), c.ros && c.ros.photo)}<div class="info"><b>${esc(cName(c))}</b><small>${esc(cSub(c))}</small></div><div class="chips">${chip(cStatus(c))}</div></div>`).join('');
       const br = bs.map((b) => `<div class="row" data-act="brand-edit" data-id="${b.id}" role="button" tabindex="0">${av(b.brandName, '', 'sq')}<div class="info"><b>${esc(b.brandName)}</b><small>${esc(b.contactName)} · ${esc(b.email)}</small></div></div>`).join('');
-      const rp = rs.map((r) => `<div class="row" data-page="campaigns" role="button" tabindex="0">${logo(r)}<div class="info"><b>${esc(r.title || r.brandName)}</b><small>${esc(r.brandName)} · ${plural(r.creators.length, 'creator')}</small></div></div>`).join('');
-      const none = !cr && !br && !rp;
+      const rp = rs.map((r) => `<div class="row" data-page="reports" role="button" tabindex="0">${logo(r)}<div class="info"><b>${esc(r.title || r.brandName)}</b><small>${esc(r.brandName)} · ${plural(r.creators.length, 'creator')}</small></div></div>`).join('');
+      const none = !cr && !br && !rp && !kp;
       return hello('Search', `Results for “${esc(ui.q)}”`)
-        + (none ? `<section class="card">${empty('No results', 'Try a name, an email or a brand.', 'cr')}</section>`
-          : `<div class="cols">${card('Creators and pages', '', cr || empty('No creators', '', 'cr'), cr ? lnk('creators', 'See all') : '')}<div style="display:grid;gap:18px">${card('Brands', '', br || empty('No brands', '', 'br'))}${card('Campaigns', '', rp || empty('No campaigns', '', 'cp'))}</div></div>`);
+        + (none ? `<section class="card">${empty('No results', 'Try a name, an email, a brand or a campaign.', 'cr')}</section>`
+          : `<div class="cols">${card('Creators and pages', '', cr || empty('No creators', '', 'cr'), cr ? lnk('creators', 'See all') : '')}<div style="display:grid;gap:18px">${card('Campaigns', '', kp || empty('No campaigns', '', 'cp'))}${card('Brands', '', br || empty('No brands', '', 'br'))}${card('Reports', '', rp || empty('No reports', '', 'rp'))}</div></div>`);
     },
   };
 
-  function logo(r) {
+  function logo(r, cls = '') {
     const src = safeUrl(r.brandLogo) || (String(r.brandLogo || '').startsWith('/') ? r.brandLogo : '');
-    return `<span class="logo" aria-hidden="true">${esc(ini(r.brandName))}${src ? `<img src="${esc(src)}" alt="" loading="lazy" style="position:absolute;inset:0;background:var(--soft)">` : ''}</span>`;
+    return `<span class="logo ${cls}" aria-hidden="true">${esc(ini(r.brandName))}${src ? `<img src="${esc(src)}" alt="" loading="lazy" style="position:absolute;inset:0;background:var(--soft)">` : ''}</span>`;
   }
 
   function activity() {
@@ -276,9 +309,10 @@
     });
     D.brands.forEach((b) => { if (b.lastLoginAt) ev.push({ t: b.lastLoginAt, html: `<b>${esc(b.contactName || b.email)}</b> from ${esc(b.brandName)} signed in` }); });
     D.reports.forEach((r) => ev.push({ t: r.updatedAt, html: `<b>${esc(r.title || r.brandName)}</b> report was updated` }));
+    D.campaigns.forEach((c) => ev.push({ t: c.createdAt, html: `<b>${esc(c.name)}</b> campaign was added${c.createdBy ? ` by ${esc(c.createdBy)}` : ''}` }));
     D.messages.slice(0, 20).forEach((m) => ev.push({ t: m.receivedAt, html: `<b>${esc(m.name)}</b> sent a message` }));
     const top = ev.filter((e) => ts(e.t)).sort((a, b) => ts(b.t) - ts(a.t)).slice(0, 6);
-    if (!top.length) return empty('Nothing yet', 'Sign-ups, sign-ins and report updates show up here.', 'ov');
+    if (!top.length) return empty('Nothing yet', 'Sign-ups, sign-ins, campaigns and report updates show up here.', 'ov');
     return top.map((e) => `<div class="row static"><div class="info"><span class="evt">${e.html}</span><small>${esc(ago(e.t))}</small></div></div>`).join('');
   }
 
@@ -288,7 +322,8 @@
       ['overview', 'Overview', 'ov'],
       ['creators', 'Creators and pages', 'cr', D.pending.length, true],
       ['brands', 'Brands', 'br', D.brands.filter((b) => b.active).length],
-      ['campaigns', 'Campaigns', 'cp', D.reports.length],
+      ['campaigns', 'Campaigns', 'cp', D.campaigns.filter((c) => LIVE.includes(c.status)).length],
+      ['reports', 'Reports', 'rp', D.reports.length],
       ['inbox', 'Inbox', 'in', D.messages.filter((m) => ts(m.receivedAt) > seenAt()).length, true],
       ['team', 'Team', 'tm'],
     ];
@@ -339,7 +374,32 @@
   async function refresh() {
     await load();
     render();
-    if (ui.drawer && ui.drawer.live) openDrawer(ui.drawer);
+    if (ui.drawer && ui.drawer.live) redraw();
+  }
+  // Redraw the open drawer with fresh data, keeping where you were in it
+  // (its scroll, and the button or field you were on), so clicking + on a
+  // creator's count doesn't throw you back to the top.
+  let redrawing = false;
+  // A button that gets disabled while it saves (busy) loses focus, so also
+  // remember the last control you were on in the drawer.
+  let lastDrFocus = null;
+  function redraw() {
+    const dr = $('#dr');
+    const body = dr.querySelector('.dbody');
+    const top = body ? body.scrollTop : 0;
+    const a = dr.contains(document.activeElement) ? document.activeElement : lastDrFocus;
+    let key = null;
+    if (a && dr.contains(a)) {
+      if (a.dataset && a.dataset.act) key = `[data-act="${a.dataset.act}"]` + ['id', 'ref', 'k', 'd', 's'].map((k) => (a.dataset[k] != null ? `[data-${k}="${CSS.escape(a.dataset[k])}"]` : '')).join('');
+      else if (a.id) key = '#' + CSS.escape(a.id);
+    }
+    redrawing = true;
+    try { openDrawer(ui.drawer); } finally { redrawing = false; }
+    const nb = dr.querySelector('.dbody');
+    if (nb) nb.scrollTop = top;
+    const f = key && dr.querySelector(key);
+    if (f && !f.disabled) f.focus({ preventScroll: true });
+    else if (key) { const x = dr.querySelector('.x'); if (x) x.focus({ preventScroll: true }); }
   }
 
   /* ---------- toast ---------- */
@@ -371,6 +431,7 @@
     dr.classList.add('open'); dr.setAttribute('aria-hidden', 'false');
     $('#dscrim').classList.add('on');
     document.body.style.overflow = 'hidden';
+    if (redrawing) return; // redraw() puts focus back where it was
     const f = (focusField && dr.querySelector('.dbody input:not([type=checkbox]):not([type=radio]), .dbody select')) || dr.querySelector('.x');
     setTimeout(() => f && f.focus({ preventScroll: true }), 60);
   }
@@ -387,7 +448,9 @@
     if (d.type === 'creator') return creatorDrawer(d.key);
     if (d.type === 'creator-add') return creatorAddDrawer(d.roster);
     if (d.type === 'brand') return brandDrawer(d.id, d);
-    if (d.type === 'campaign-add') return campaignAddDrawer();
+    if (d.type === 'camp') return campDrawer(d.id);
+    if (d.type === 'camp-form') return campFormDrawer(d.id);
+    if (d.type === 'report-add') return reportAddDrawer(d);
     if (d.type === 'team-add') return teamAddDrawer();
   }
 
@@ -527,68 +590,242 @@
     }
   }
 
-  /* ---- campaign: add one (a private brand report with its own link) ----
-     Three steps, like CampusFlow's "New campaign": Basics, Creators, Review.
-     They're one form whose parts show and hide, so going Back loses nothing
-     (not even the logo picked). Saved by POST /api/campaign-reports/add;
-     posts and pages are added afterwards in the admin site. */
-  const CAMP_STEPS = ['Basics', 'Creators', 'Review'];
+  /* ======================= CAMPAIGNS ======================= */
+  // The team's own campaigns (workspace_campaigns, talent-backend/campaigns.js):
+  // brief, review checklist, deadline, owner, platforms, status, and the
+  // creators on each with what they've submitted and had approved. Separate
+  // from brand reports (the Reports page), though a campaign can link one.
+  const CST = { draft: ['Draft', 'n'], active: ['Active', 'k'], review: ['In review', 'b'], wrapping: ['Wrapping up', 'a'], completed: ['Completed', 'g'] };
+  const LIVE = ['active', 'review', 'wrapping'];
+  const CPLATFORMS = ['TikTok', 'Instagram Reels', 'Instagram Stories', 'Instagram posts', 'YouTube', 'YouTube Shorts', 'Twitch', 'Facebook', 'X / Twitter', 'Snapchat', 'Other'];
+  const DEFAULT_REQS = 'Tag the brand and include #ad\n9:16 vertical video\nNo competitor brands visible';
+  const cchip = (s) => `<span class="ch ${(CST[s] || CST.draft)[1]}">${(CST[s] || CST.draft)[0]}</span>`;
+  const campById = (id) => D.campaigns.find((c) => c.id === Number(id));
+  const campText = (c) => [c.name, c.brandName, c.approver, c.owner, ...c.platforms].join(' ').toLowerCase();
+  const cTot = (c) => c.creators.reduce((t, x) => ({ s: t.s + (x.submitted || 0), a: t.a + (x.approved || 0) }), { s: 0, a: 0 });
   const sameName = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
-  function campaignAddDrawer() {
+  // deadlines are plain dates (2027-01-30): read them as local days, not UTC
+  function ymd(d) { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || ''); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; }
+  const fmtDay = (d, year = true) => { const t = ymd(d); return t ? t.toLocaleDateString('en-US', year ? { month: 'short', day: 'numeric', year: 'numeric' } : { month: 'short', day: 'numeric' }) : '—'; };
+  function daysLeft(d) { const t = ymd(d); if (!t) return null; const now = new Date(); now.setHours(0, 0, 0, 0); return Math.round((t - now) / DAY); }
+  function dueText(c) {
+    const n = daysLeft(c.deadline);
+    if (n === null) return ['No deadline', ''];
+    if (c.status === 'completed') return ['Ended', ''];
+    if (n < 0) return [`${plural(-n, 'day')} overdue`, 'late'];
+    if (n === 0) return ['Due today', 'late'];
+    return [`${plural(n, 'day')} left`, n <= 5 ? 'late' : ''];
+  }
+  const pbar = (n, y, cls, label = '') => `<div class="pb"><span>${label ? `${label}: ` : ''}${y ? `${n} of ${y}` : n}</span><div class="tr"><i class="${cls}" style="width:${y ? Math.min(100, Math.round(n / y * 100)) : 0}%"></i></div></div>`;
+  function blogo(name, cls = 's') {
+    const r = D.reports.find((x) => x.brandLogo && sameName(x.brandName, name));
+    return logo(r || { brandName: name }, cls);
+  }
+  // a campaign creator, read from the roster profile or login it points at
+  function crInfo(x) {
+    const id = String(x.ref).slice(2);
+    if (x.ref.startsWith('r:')) {
+      const r = D.rosterById.get(id);
+      const acc = D.linked.get(id);
+      return { name: r ? r.name : x.name, photo: r ? r.photo : '', sub: r ? r.niche : 'No longer on the roster', key: acc ? 'a' + acc.id : r ? 'r' + id : '' };
+    }
+    const a = D.talents.find((t) => String(t.id) === id);
+    return { name: a ? a.name : x.name, photo: '', sub: a ? [a.handle, a.platform].filter(Boolean).join(' · ') : 'Login removed', key: a ? 'a' + a.id : '' };
+  }
+  const crRef = (c) => (c.ros ? 'r:' + c.ros.id : 'a:' + c.acc.id);
+
+  function campList() {
+    const q = ui.cq.trim().toLowerCase();
+    const f = ui.f.campaigns;
+    const list = D.campaigns.filter((c) => (f === 'all' || c.status === f) && (!q || campText(c).includes(q)) && matchQ(campText(c)));
+    const prog = (c) => (c.deliverables ? cTot(c).a / c.deliverables : 0);
+    const by = {
+      deadline: (a, b) => (a.deadline || '9999').localeCompare(b.deadline || '9999') || a.name.localeCompare(b.name),
+      newest: (a, b) => b.id - a.id,
+      name: (a, b) => a.name.localeCompare(b.name),
+      brand: (a, b) => a.brandName.localeCompare(b.brandName) || a.name.localeCompare(b.name),
+      progress: (a, b) => prog(b) - prog(a) || a.name.localeCompare(b.name),
+    };
+    list.sort(by[ui.csort] || by.deadline);
+    if (!list.length) {
+      return `<section class="card">${D.campaigns.length
+        ? empty('No campaigns here', 'Nothing matches this view.', 'cp')
+        : empty('No campaigns yet', 'Add one to plan the brief, the checklist, the deadline and who’s on it.', 'cp')}</section>`;
+    }
+    if (ui.cview === 'grid') return `<div class="cgrid">${list.map(campCard).join('')}</div>`;
+    return `<section class="card scroll"><table class="stack ctable"><thead><tr><th>Campaign</th><th>Brand / client</th><th>Creators</th><th>Submissions</th><th>Approvals</th><th>Deadline</th><th>Status</th><th><span hidden>Actions</span></th></tr></thead><tbody>${list.map(campRow).join('')}</tbody></table></section>`;
+  }
+  function campRow(c) {
+    const t = cTot(c), y = c.deliverables;
+    const [due, late] = dueText(c);
+    return `<tr class="click" data-camp="${c.id}" tabindex="0">
+      <td class="lead"><b class="cn">${esc(c.name)}</b><small class="muted"><span class="cbr">${esc(c.brandName)} · </span>${esc(c.platforms.join(' · ') || 'No platforms yet')}</small></td>
+      <td data-l="Brand"><span class="who">${blogo(c.brandName)}<span>${esc(c.brandName)}</span></span></td>
+      <td data-l="Creators">${c.creators.length}</td>
+      <td data-l="Submissions">${pbar(t.s, y, '')}</td>
+      <td data-l="Approvals">${pbar(t.a, y, 'g')}</td>
+      <td data-l="Deadline">${c.deadline ? `<b class="dd">${esc(fmtDay(c.deadline))}</b><small class="${late}">${due}</small>` : '<span class="muted">—</span>'}</td>
+      <td data-l="Status">${cchip(c.status)}</td>
+      <td class="lead"><div class="acts"><button class="more" type="button" data-act="camp-menu" data-id="${c.id}" aria-label="More for ${esc(c.name)}" aria-haspopup="menu" aria-expanded="false">${ico('mo')}</button></div></td>
+    </tr>`;
+  }
+  function campCard(c) {
+    const t = cTot(c), y = c.deliverables;
+    const [due, late] = dueText(c);
+    const cast = c.creators.slice(0, 6).map((x) => { const i = crInfo(x); return av(i.name, i.photo, 's'); }).join('');
+    return `<article class="cc click" data-camp="${c.id}" tabindex="0" role="button" aria-label="Open ${esc(c.name)}">
+      <div class="tp">${cchip(c.status)}<small class="${late || 'muted'}" style="font-size:13px">${c.deadline ? `${esc(fmtDay(c.deadline, false))} · ${due}` : due}</small></div>
+      <div class="who">${blogo(c.brandName, '')}<div><h3>${esc(c.name)}</h3><small>${esc([c.brandName, c.platforms.join(', ')].filter(Boolean).join(' · '))}</small></div></div>
+      <div class="pbs">${pbar(t.s, y, '', 'Submitted')}${pbar(t.a, y, 'g', 'Approved')}</div>
+      <div class="nums"><div><b>${c.creators.length}</b>Creators</div><div><b>${y || '—'}</b>Deliverables</div><div><b>${esc(c.owner || '—')}</b>Owner</div></div>
+      ${cast ? `<div class="cast">${cast}${c.creators.length > 6 ? `<small>+${c.creators.length - 6} more</small>` : ''}</div>` : ''}
+    </article>`;
+  }
+
+  /* ---- campaign: the drawer ---- */
+  function campDrawer(id) {
+    const c = campById(id);
+    if (!c) return closeDrawer();
+    const t = cTot(c), y = c.deliverables;
+    const [due, late] = dueText(c);
+    const rep = c.reportId ? D.reports.find((r) => r.id === c.reportId) : null;
+    const on = new Set(c.creators.map((x) => x.ref));
+    const pool = D.creators.filter((x) => cStatus(x) !== 'declined').map((x) => ({ ref: crRef(x), name: cName(x) })).filter((p) => !on.has(p.ref)).sort((a, b) => a.name.localeCompare(b.name));
+    const crs = c.creators.map((x) => {
+      const i = crInfo(x);
+      const stp = (k, label) => `<span class="stp"><small>${label}</small><span><button type="button" data-act="camp-count" data-id="${c.id}" data-ref="${esc(x.ref)}" data-k="${k}" data-d="-1" aria-label="${label}: one less for ${esc(i.name)}" ${x[k] ? '' : 'disabled'}>−</button><b>${x[k] || 0}</b><button type="button" data-act="camp-count" data-id="${c.id}" data-ref="${esc(x.ref)}" data-k="${k}" data-d="1" aria-label="${label}: one more for ${esc(i.name)}">+</button></span></span>`;
+      return `<div class="crow">${av(i.name, i.photo)}<div class="info">${i.key ? `<button type="button" class="nm" data-open="${i.key}">${esc(i.name)}</button>` : `<b>${esc(i.name)}</b>`}<small>${esc(i.sub || '')}</small></div>${stp('submitted', 'Submitted')}${stp('approved', 'Approved')}<button class="rm" type="button" data-act="camp-unassign" data-id="${c.id}" data-ref="${esc(x.ref)}" aria-label="Take ${esc(i.name)} off this campaign">${ico('x')}</button></div>`;
+    }).join('');
+    const reports = D.reports.slice().sort((a, b) => (sameName(b.brandName, c.brandName) - sameName(a.brandName, c.brandName)) || (a.title || '').localeCompare(b.title || ''));
+    showDrawer(drawerHtml(esc(c.name), `${esc(c.brandName)}${c.approver ? ` · Approver: ${esc(c.approver)}` : ''}`,
+      `<div class="dsec"><h4>Status</h4><div class="seg" role="group" aria-label="Status">${Object.keys(CST).map((s) => `<button type="button" class="${c.status === s ? 'on' : ''}" data-act="camp-status" data-id="${c.id}" data-s="${s}" aria-pressed="${c.status === s}">${CST[s][0]}</button>`).join('')}</div></div>
+       <div class="dsec"><div class="pgrid">${pbar(t.s, y, '', 'Submitted')}${pbar(t.a, y, 'g', 'Approved')}</div>${y ? '' : '<p class="note">Set the total deliverables in Edit details to see progress.</p>'}</div>
+       <div class="dsec"><h4>Details</h4><dl class="facts">
+        <dt>Brand / client</dt><dd>${esc(c.brandName)}</dd>
+        <dt>Client approver</dt><dd>${esc(c.approver || '—')}</dd>
+        <dt>Owner</dt><dd>${esc(c.owner || '—')}</dd>
+        <dt>Final deadline</dt><dd>${c.deadline ? `${esc(fmtDay(c.deadline))} <small class="${late || 'muted'}">· ${due}</small>` : '—'}</dd>
+        <dt>Deliverables</dt><dd>${y || '—'}</dd>
+        <dt>Platforms</dt><dd>${esc(c.platforms.join(', ') || '—')}</dd>
+        <dt>Added</dt><dd>${esc(date(c.createdAt))}${c.createdBy ? ` by ${esc(c.createdBy)}` : ''}</dd>
+       </dl></div>
+       <div class="dsec"><h4>Brief</h4>${c.brief ? `<p class="brief">${esc(c.brief)}</p>` : '<p class="muted" style="font-size:14px">No brief yet. Add one with Edit details.</p>'}</div>
+       <div class="dsec"><h4>Review checklist</h4>${c.requirements.length ? `<ul class="check">${c.requirements.map((r) => `<li>${ico('ok')}<span>${esc(r)}</span></li>`).join('')}</ul>` : '<p class="muted" style="font-size:14px">No checklist yet. Add one with Edit details.</p>'}</div>
+       <div class="dsec"><h4>Creators <span class="cnt">${c.creators.length}</span></h4>
+        ${crs ? `<div class="crs">${crs}</div>` : '<p class="muted" style="font-size:14px">No one is on this campaign yet.</p>'}
+        ${pool.length ? `<div class="fl assign"><label for="assignSel">Add a creator</label><select id="assignSel" data-id="${c.id}"><option value="">Choose someone from the roster</option>${pool.map((p) => `<option value="${esc(p.ref)}">${esc(p.name)}</option>`).join('')}</select></div>` : ''}
+       </div>
+       <div class="dsec"><h4>Brand report</h4>${rep
+        ? `<div class="crs"><div class="crow">${logo(rep, 's')}<div class="info"><b>${esc(rep.title || rep.brandName)}</b><small>${esc(`${location.host}/${rep.slug}-report`)}</small></div><button class="btn sm" type="button" data-act="report-open" data-id="${esc(rep.id)}">Open</button><button class="btn sm" type="button" data-act="camp-unlink" data-id="${c.id}">Unlink</button></div></div>`
+        : `<div class="fl"><label for="linkReport">Link the report that shows this campaign’s results</label><select id="linkReport" data-id="${c.id}"><option value="">Not linked</option>${reports.map((r) => `<option value="${esc(r.id)}">${esc(r.title || 'Untitled report')} · ${esc(r.brandName)}</option>`).join('')}</select></div><div class="linkrow"><button class="lnk" type="button" data-act="report-add" data-campaign="${c.id}">Make a brand report from this campaign ${ico('ar')}</button></div>`}</div>`,
+      `<span class="sp"><button class="btn bad" type="button" data-act="camp-delete" data-id="${c.id}">Delete</button></span><button class="btn" type="button" data-act="camp-edit" data-id="${c.id}">Edit details</button><button class="btn dk" type="button" data-act="close">Done</button>`,
+      blogo(c.brandName, '')));
+  }
+
+  /* ---- campaign: add (three steps, like CampusFlow's) or edit (one page) ---- */
+  function campFormDrawer(id) {
+    const c = id ? campById(id) : null;
+    if (id && !c) return closeDrawer();
     const names = new Map();
-    [...D.brands, ...D.reports].forEach((x) => { const n = String(x.brandName || '').trim(); if (n && !names.has(n.toLowerCase())) names.set(n.toLowerCase(), n); });
+    [...D.brands, ...D.reports, ...D.campaigns].forEach((x) => { const n = String(x.brandName || '').trim(); if (n && !names.has(n.toLowerCase())) names.set(n.toLowerCase(), n); });
+    const approvers = [...new Set([...D.brands.map((b) => b.contactName), ...D.campaigns.map((x) => x.approver)].map((n) => String(n || '').trim()).filter(Boolean))];
+    const owner = c ? c.owner : D.me;
+    const team = D.team.map((m) => m.username);
+    if (owner && !team.includes(owner)) team.push(owner);
+    const html = `<form class="form" id="campForm" data-id="${c ? c.id : ''}" ${c ? '' : 'data-steps="1"'} novalidate>
+      ${c ? '' : `<ol class="csteps">${STEPS.campForm.labels.map((t) => `<li>${t}</li>`).join('')}</ol>`}
+      <div class="ferr" hidden></div>
+      <div class="form" data-step="1">
+        ${fl('name', 'Campaign name', inp('name', 'text', c ? c.name : '', 'autocomplete="off" placeholder="e.g. Back to school"'))}
+        <div class="two">${fl('brandName', 'Brand / client', inp('brandName', 'text', c ? c.brandName : '', 'autocomplete="off" list="brandNames" placeholder="e.g. Lumen Beauty"') + `<datalist id="brandNames">${[...names.values()].map((n) => `<option value="${esc(n)}">`).join('')}</datalist>`)}
+        ${fl('approver', 'Client approver', inp('approver', 'text', c ? c.approver : '', 'autocomplete="off" list="approverNames" placeholder="Name of approver"') + `<datalist id="approverNames">${approvers.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>`, ' <small>optional</small>')}</div>
+        <div class="two">${fl('deadline', 'Final deadline', inp('deadline', 'date', c ? c.deadline : ''), ' <small>optional</small>')}
+        ${fl('deliverables', 'Total deliverables', inp('deliverables', 'number', c && c.deliverables ? String(c.deliverables) : '', 'min="0" max="10000" step="1" inputmode="numeric" placeholder="e.g. 20"'))}</div>
+        ${fl('owner', 'Campaign owner', `<select id="owner" name="owner"><option value="">No owner yet</option>${team.map((u) => `<option value="${esc(u)}" ${u === owner ? 'selected' : ''}>${esc(u)}${u === D.me ? ' (you)' : ''}</option>`).join('')}</select>`)}
+        <div class="fl"><span class="lb">Platforms <small>optional</small></span><div class="pchips">${CPLATFORMS.map((p) => `<label class="pchip"><input type="checkbox" name="platforms" value="${esc(p)}" ${c && c.platforms.includes(p) ? 'checked' : ''}><span>${esc(p)}</span></label>`).join('')}</div></div>
+      </div>
+      <div class="form" data-step="2" ${c ? '' : 'hidden'}>
+        ${fl('brief', 'Campaign brief', `<textarea id="brief" name="brief" rows="5" placeholder="What should creators make, and what’s the feeling?">${esc(c ? c.brief : '')}</textarea>`, ' <small>optional</small>')}
+        ${fl('requirements', 'Content requirements', `<textarea id="requirements" name="requirements" rows="5">${esc(c ? c.requirements.join('\n') : DEFAULT_REQS)}</textarea><div class="hint">One per line. This becomes the review checklist.</div>`)}
+      </div>
+      ${c ? '' : '<div data-step="3" hidden><div class="sum" id="campSum"></div></div>'}
+     </form>`;
+    showDrawer(drawerHtml(c ? 'Edit campaign' : 'New campaign', c ? esc(c.brandName) : 'It starts as a draft. You add creators next.', html,
+      c ? `<button class="btn" type="button" data-act="camp-open" data-id="${c.id}">Cancel</button><button class="btn dk" type="submit" form="campForm">Save</button>` : stepFoot('campForm', 1)), true);
+    if (!c) goStep(1, false);
+  }
+  function campBody(form) {
+    const v = (n) => form.elements[n].value.trim();
+    return {
+      name: v('name'), brandName: v('brandName'), approver: v('approver'), deadline: v('deadline'),
+      deliverables: v('deliverables') === '' ? 0 : Number(v('deliverables')), owner: v('owner'),
+      platforms: [...form.querySelectorAll('input[name=platforms]:checked')].map((x) => x.value),
+      brief: v('brief'), requirements: v('requirements').split('\n').map((s) => s.trim()).filter(Boolean),
+    };
+  }
+  function campCheck(form) {
+    const b = campBody(form);
+    if (!b.name) throw Object.assign(new Error('Add a campaign name.'), { field: 'name' });
+    if (!b.brandName) throw Object.assign(new Error('Add the brand or client.'), { field: 'brandName' });
+    if (!Number.isInteger(b.deliverables) || b.deliverables < 0) throw Object.assign(new Error('Use a whole number, like 20.'), { field: 'deliverables' });
+    if (form.elements.deadline.value === '' && form.elements.deadline.validity.badInput) throw Object.assign(new Error('Pick a date, or leave it empty.'), { field: 'deadline' });
+    // "lumen beauty" for a brand we know as "Lumen Beauty": use the known spelling
+    const known = [...D.brands, ...D.reports, ...D.campaigns].find((x) => sameName(x.brandName, b.brandName));
+    if (known) form.elements.brandName.value = known.brandName.trim();
+  }
+  function campReview(form) {
+    const b = campBody(form);
+    const n = daysLeft(b.deadline);
+    $('#campSum').innerHTML = `<p>Campaign: <b>${esc(b.name)}</b> for <b>${esc(b.brandName)}</b></p>
+      <p>Deliverables: <b>${b.deliverables || 'not set'}</b> · ${b.deadline ? `due <b>${esc(fmtDay(b.deadline))}</b>` : 'no deadline yet'}</p>
+      ${n !== null && n < 0 ? '<p class="warnline">That deadline has already passed. Go Back to change it, or keep it.</p>' : ''}
+      <p>Client approver: <b>${esc(b.approver || 'not set')}</b> · Owner: <b>${esc(b.owner || 'nobody yet')}</b></p>
+      <p>Platforms: <b>${esc(b.platforms.join(', ') || 'not set')}</b></p>
+      <p>Review checklist: <b>${plural(b.requirements.length, 'item')}</b> · Brief: <b>${b.brief ? 'added' : 'not yet'}</b></p>
+      <p class="note">It’s saved as a draft. You can add creators next.</p>`;
+  }
+
+  /* ---- brand report: add one (Reports page, or from a campaign) ----
+     A private report with its own link and passcode, saved by
+     POST /api/campaign-reports/add. Posts and pages are added afterwards in
+     the admin site. From a campaign, it starts with the campaign's name,
+     brand and roster creators, and is linked to the campaign once made. */
+  function reportAddDrawer(d = {}) {
+    const camp = d.campaign ? campById(d.campaign) : null;
+    const names = new Map();
+    [...D.brands, ...D.reports, ...D.campaigns].forEach((x) => { const n = String(x.brandName || '').trim(); if (n && !names.has(n.toLowerCase())) names.set(n.toLowerCase(), n); });
+    const picked = new Set(camp ? camp.creators.map((x) => x.ref.startsWith('r:') ? x.ref.slice(2) : (D.talents.find((t) => 'a:' + t.id === x.ref) || {}).talent_id).filter(Boolean) : []);
     const roster = D.roster.slice().sort((a, b) => a.name.localeCompare(b.name));
     const creators = roster.length
-      ? `<div class="picks">${roster.map((r) => `<label class="chk cpick"><input type="checkbox" name="creatorIds" value="${esc(r.id)}">${av(r.name, r.photo, 's')}<span>${esc(r.name)}<small>${esc([r.niche, reach(r) ? `${fmtNum(reach(r))} reach` : '', r.hidden ? 'hidden from site' : ''].filter(Boolean).join(' · ') || 'Roster profile')}</small></span></label>`).join('')}</div>`
+      ? `<div class="picks">${roster.map((r) => `<label class="chk cpick"><input type="checkbox" name="creatorIds" value="${esc(r.id)}" ${picked.has(r.id) ? 'checked' : ''}>${av(r.name, r.photo, 's')}<span>${esc(r.name)}<small>${esc([r.niche, reach(r) ? `${fmtNum(reach(r))} reach` : '', r.hidden ? 'hidden from site' : ''].filter(Boolean).join(' · ') || 'Roster profile')}</small></span></label>`).join('')}</div>`
       : '<p class="muted" style="font-size:14px">No one on the roster yet. You can add creators and pages to the report in the admin site.</p>';
     const brands = D.brands.length
       ? `<div class="picks">${D.brands.map((b) => `<label class="chk"><input type="checkbox" name="brandIds" value="${b.id}"><span>${esc(b.brandName)}<small>${esc([b.contactName, b.email, b.active ? '' : 'turned off'].filter(Boolean).join(' · '))}</small></span></label>`).join('')}</div>`
       : '<p class="muted" style="font-size:14px">No brand logins yet. You can add one after this, or send the brand the link and passcode.</p>';
-    showDrawer(drawerHtml('Add a campaign', 'Makes a private brand report with its own link and passcode.',
-      `<form class="form" id="campaignForm" novalidate>
-        <ol class="csteps">${CAMP_STEPS.map((t) => `<li>${t}</li>`).join('')}</ol>
+    showDrawer(drawerHtml('Add a brand report', camp ? `For the ${esc(camp.name)} campaign` : 'A private report with its own link and passcode.',
+      `<form class="form" id="reportForm" data-steps="1" data-campaign="${camp ? camp.id : ''}" novalidate>
+        <ol class="csteps">${STEPS.reportForm.labels.map((t) => `<li>${t}</li>`).join('')}</ol>
         <div class="ferr" hidden></div>
         <div class="form" data-step="1">
-          ${fl('title', 'Campaign name', inp('title', 'text', '', 'autocomplete="off" placeholder="e.g. Summer launch"'))}
-          ${fl('brandName', 'Brand', inp('brandName', 'text', '', 'autocomplete="off" list="brandNames"') + `<datalist id="brandNames">${[...names.values()].map((n) => `<option value="${esc(n)}">`).join('')}</datalist>`)}
-          ${fl('brandLogo', 'Brand logo', '<input id="brandLogo" name="brandLogo" type="file" accept="image/*"><div class="hint">Leave it empty to reuse the logo from this brand’s last campaign.</div>', ' <small>optional</small>')}
+          ${fl('title', 'Report title', inp('title', 'text', camp ? camp.name : '', 'autocomplete="off" placeholder="e.g. Summer launch"'))}
+          ${fl('brandName', 'Brand', inp('brandName', 'text', camp ? camp.brandName : '', 'autocomplete="off" list="brandNames"') + `<datalist id="brandNames">${[...names.values()].map((n) => `<option value="${esc(n)}">`).join('')}</datalist>`)}
+          ${fl('brandLogo', 'Brand logo', '<input id="brandLogo" name="brandLogo" type="file" accept="image/*"><div class="hint">Leave it empty to reuse the logo from this brand’s last report.</div>', ' <small>optional</small>')}
           ${fl('notes', 'Notes shown to the brand', '<textarea id="notes" name="notes" rows="3"></textarea>', ' <small>optional</small>')}
         </div>
         <div class="form" data-step="2" hidden>
-          <p class="muted" style="font-size:14px">Tick who is on this campaign. You add their posts later, in the admin site.</p>
+          <p class="muted" style="font-size:14px">Tick who is in this report. You add their posts later, in the admin site.</p>
           ${creators}
         </div>
         <div data-step="3" hidden>
           <div class="dsec"><h4>Who can open it without the passcode</h4>${brands}</div>
-          <div class="dsec"><h4>Summary</h4><dl class="facts" id="campSum"></dl></div>
+          <div class="dsec"><h4>Summary</h4><dl class="facts" id="repSum"></dl></div>
         </div>
-       </form>`, campFoot(1)), true);
-    const form = $('#campaignForm');
+       </form>`, stepFoot('reportForm', 1)), true);
+    const form = $('#reportForm');
     form.addEventListener('change', (e) => { if (e.target.name === 'brandIds') form.dataset.touched = '1'; });
-    campStep(1, false);
+    goStep(1, false);
   }
-  const campFoot = (n) => `${n > 1 ? '<button class="btn" type="button" data-act="camp-back">Back</button>' : '<button class="btn" type="button" data-act="close">Cancel</button>'}<button class="btn dk" type="submit" form="campaignForm">${n < CAMP_STEPS.length ? 'Continue' : 'Add campaign'}</button>`;
-  function campStep(n, focus = true) {
-    const form = $('#campaignForm');
-    if (!form) return;
-    form.dataset.step = String(n);
-    form.querySelectorAll('div[data-step]').forEach((sec) => { sec.hidden = sec.dataset.step !== String(n); });
-    form.querySelectorAll('.csteps li').forEach((li, i) => {
-      li.className = i + 1 < n ? 'done' : i + 1 === n ? 'on' : '';
-      if (i + 1 === n) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
-    });
-    form.querySelector('.ferr').hidden = true;
-    form.querySelectorAll('.fl .err').forEach((el) => { el.hidden = true; });
-    form.querySelectorAll('[aria-invalid]').forEach((el) => el.removeAttribute('aria-invalid'));
-    $('#dr .dfoot').innerHTML = campFoot(n);
-    if (n === 3) campSummary(form);
-    if (!focus) return;
-    const sec = form.querySelector(`div[data-step="${n}"]`);
-    const f = sec.querySelector('input,textarea') || $('#dr .dfoot [type=submit]');
-    if (f) f.focus({ preventScroll: true });
-    $('#dr .dbody').scrollTop = 0;
-  }
-  function campSummary(form) {
+  function reportSummary(form) {
     const el = form.elements;
     const brand = el.brandName.value.trim();
     // the brand logins for this brand can open it, until someone ticks by hand
@@ -607,10 +844,12 @@
     let slug = base;
     for (let i = 2; taken.has(slug); i++) slug = `${base}-${i}`;
     const notes = el.notes.value.trim();
-    $('#campSum').innerHTML = `<dt>Campaign</dt><dd>${esc(el.title.value.trim())}</dd><dt>Brand</dt><dd>${esc(brand)}</dd>`
-      + `<dt>Logo</dt><dd>${file ? esc(file.name) : prevLogo ? 'Same as their last campaign' : 'None'}</dd>`
+    const camp = form.dataset.campaign ? campById(form.dataset.campaign) : null;
+    $('#repSum').innerHTML = `<dt>Report</dt><dd>${esc(el.title.value.trim())}</dd><dt>Brand</dt><dd>${esc(brand)}</dd>`
+      + `<dt>Logo</dt><dd>${file ? esc(file.name) : prevLogo ? 'Same as their last report' : 'None'}</dd>`
       + `<dt>Creators</dt><dd>${picked.length ? esc(picked.map((r) => r.name).join(', ')) : 'None yet'}</dd>`
       + (notes ? `<dt>Notes</dt><dd>${esc(notes)}</dd>` : '')
+      + (camp ? `<dt>Campaign</dt><dd>${esc(camp.name)}</dd>` : '')
       + `<dt>Link</dt><dd>${esc(`${location.host}/${slug}-report`)}</dd><dt>Passcode</dt><dd>Made when you add it</dd>`;
   }
   async function uploadLogo(file) {
@@ -622,19 +861,93 @@
       return r.url || '';
     } catch (err) { throw Object.assign(err, { field: err.field || 'brandLogo' }); }
   }
-  function campaignDone(c, r) {
+  function reportDone(c, r, camp) {
     const link = `${ORIGIN}/${r.slug}-report`;
     const who = D.brands.filter((b) => c.brandIds.includes(b.id));
     ui.drawer = { type: 'secret' };
-    showDrawer(drawerHtml('Campaign added', `${esc(c.title)} for ${esc(c.brandName)}`,
+    showDrawer(drawerHtml('Report added', `${esc(c.title)} for ${esc(c.brandName)}`,
       `<div class="secret">Report link <b>${esc(link)}</b><br>Passcode <code>${esc(r.passcode)}</code></div>
        <p class="note">${who.length
         ? `${esc(who.map((b) => b.brandName + (b.contactName ? ` (${b.contactName})` : '')).join(', '))} can open it from their brand login. Anyone else needs the link and passcode.`
-        : `Send ${esc(c.brandName)} the link and passcode, or give them a brand login so they can open it without the passcode.`}</p>
+        : `Send ${esc(c.brandName)} the link and passcode, or give them a brand login so they can open it without the passcode.`}${camp ? ` It’s linked to the ${esc(camp.name)} campaign.` : ''}</p>
        ${who.length ? '' : `<div class="linkrow"><button class="lnk" type="button" data-act="brand-add" data-brand="${esc(c.brandName)}">Add a brand login for ${esc(c.brandName)} ${ico('ar')}</button></div>`}
        <div class="dsec"><h4>Next</h4><p class="muted" style="font-size:14px">Add each creator’s posts, and any pages, in the admin site under Brand Reports. The report fills in as you go.</p></div>
        <textarea id="secretMsg" readonly hidden>${esc(`${c.title} report\n${link}\nPasscode: ${r.passcode}`)}</textarea>`,
-      `<span class="sp"><a class="btn" href="/admin.html#reports">Open the admin site</a></span><button class="btn" type="button" data-act="copy-secret">Copy link and passcode</button><button class="btn dk" type="button" data-act="close">Done</button>`));
+      `<span class="sp"><a class="btn" href="/admin.html#reports">Open the admin site</a></span>${camp ? `<button class="btn" type="button" data-act="camp-open" data-id="${camp.id}">Back to the campaign</button>` : ''}<button class="btn" type="button" data-act="copy-secret">Copy link and passcode</button><button class="btn dk" type="button" data-act="close">Done</button>`));
+  }
+
+  /* ---- steps for the two multi-step forms (New campaign, Add a brand report) ----
+     The steps are parts of one form that show and hide, so going Back loses
+     nothing (not even a picked logo). */
+  const STEPS = {
+    campForm: { labels: ['Basics', 'Brief & requirements', 'Review'], done: 'Create campaign', check: { 1: campCheck }, review: campReview },
+    reportForm: { labels: ['Basics', 'Creators', 'Review'], done: 'Add report', check: { 1: reportCheck }, review: reportSummary },
+  };
+  function reportCheck(form) {
+    const v = (n) => form.elements[n].value.trim();
+    if (!v('title')) throw Object.assign(new Error('Add a report title.'), { field: 'title' });
+    if (!v('brandName')) throw Object.assign(new Error('Add the brand.'), { field: 'brandName' });
+    const known = [...D.brands, ...D.reports, ...D.campaigns].find((x) => sameName(x.brandName, v('brandName')));
+    if (known) form.elements.brandName.value = known.brandName.trim();
+  }
+  const stepFoot = (id, n) => `${n > 1 ? '<button class="btn" type="button" data-act="step-back">Back</button>' : '<button class="btn" type="button" data-act="close">Cancel</button>'}<button class="btn dk" type="submit" form="${id}">${n < STEPS[id].labels.length ? 'Continue' : STEPS[id].done}</button>`;
+  function goStep(n, focus = true) {
+    const form = $('#dr form[data-steps]');
+    if (!form) return;
+    const cfg = STEPS[form.id];
+    form.dataset.step = String(n);
+    form.querySelectorAll('div[data-step]').forEach((sec) => { sec.hidden = sec.dataset.step !== String(n); });
+    form.querySelectorAll('.csteps li').forEach((li, i) => {
+      li.className = i + 1 < n ? 'done' : i + 1 === n ? 'on' : '';
+      if (i + 1 === n) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
+    });
+    form.querySelector('.ferr').hidden = true;
+    form.querySelectorAll('.fl .err').forEach((el) => { el.hidden = true; });
+    form.querySelectorAll('[aria-invalid]').forEach((el) => el.removeAttribute('aria-invalid'));
+    $('#dr .dfoot').innerHTML = stepFoot(form.id, n);
+    if (n === cfg.labels.length) cfg.review(form);
+    if (!focus) return;
+    const sec = form.querySelector(`div[data-step="${n}"]`);
+    const f = sec.querySelector('input,textarea,select') || $('#dr .dfoot [type=submit]');
+    if (f) f.focus({ preventScroll: true });
+    $('#dr .dbody').scrollTop = 0;
+  }
+  // Continue on a step: check it, then show the next one. Returns true when
+  // the form is on its last step and ready to save.
+  function stepOn(form) {
+    const cfg = STEPS[form.id];
+    const n = Number(form.dataset.step) || 1;
+    if (cfg.check[n]) cfg.check[n](form);
+    if (n < cfg.labels.length) { goStep(n + 1); return false; }
+    return true;
+  }
+
+  /* ---- the ⋯ menu on a campaign row ---- */
+  let popBtn = null;
+  function openPop(btn) {
+    const pop = $('#pop');
+    const id = btn.dataset.id;
+    if (!pop.hidden && pop.dataset.for === id) return closePop();
+    closePop();
+    pop.innerHTML = [['camp-open', 'Open'], ['camp-edit', 'Edit details'], ['camp-delete', 'Delete campaign', 'bad']]
+      .map(([a, l, c]) => `<button type="button" role="menuitem" class="${c || ''}" data-act="${a}" data-id="${esc(id)}">${l}</button>`).join('');
+    pop.dataset.for = id;
+    pop.hidden = false;
+    const r = btn.getBoundingClientRect();
+    pop.style.top = `${Math.max(8, Math.min(r.bottom + 6, innerHeight - pop.offsetHeight - 8))}px`;
+    pop.style.left = `${Math.max(8, r.right - pop.offsetWidth)}px`;
+    btn.setAttribute('aria-expanded', 'true');
+    popBtn = btn;
+    pop.querySelector('button').focus();
+  }
+  function closePop(refocus) {
+    const pop = $('#pop');
+    if (!pop || pop.hidden) return;
+    // Put focus back on ⋯ if it was in the menu, so it isn't lost
+    const hadFocus = pop.contains(document.activeElement);
+    pop.hidden = true;
+    if (popBtn) { popBtn.setAttribute('aria-expanded', 'false'); if ((refocus || hadFocus) && document.contains(popBtn)) popBtn.focus({ preventScroll: true }); }
+    popBtn = null;
   }
 
   /* ---- teammate ---- */
@@ -688,8 +1001,59 @@
     },
     'creator-add'(t) { openDrawer({ type: 'creator-add', roster: t.dataset.roster || '' }); },
     'brand-add'(t) { openDrawer({ type: 'brand', id: 0, live: false, brandName: t.dataset.brand || '' }); },
-    'campaign-add'() { openDrawer({ type: 'campaign-add' }); },
-    'camp-back'() { const f = $('#campaignForm'); if (f) campStep(Math.max(1, Number(f.dataset.step) - 1)); },
+    'campaign-add'() { openDrawer({ type: 'camp-form', id: 0 }); },
+    'report-add'(t) { openDrawer({ type: 'report-add', campaign: Number(t.dataset.campaign) || 0 }); },
+    'step-back'() { const f = $('#dr form[data-steps]'); if (f) goStep(Math.max(1, Number(f.dataset.step) - 1)); },
+    'camp-menu'(t) { openPop(t); },
+    'camp-open'(t) { closePop(); openDrawer({ type: 'camp', id: Number(t.dataset.id), live: true }); },
+    'camp-edit'(t) { closePop(); openDrawer({ type: 'camp-form', id: Number(t.dataset.id) }); },
+    async 'camp-delete'(t) {
+      closePop();
+      const c = campById(t.dataset.id);
+      if (!c || !confirm(`Delete the ${c.name} campaign? Its brief, checklist and creator counts go with it. A linked brand report stays.`)) return;
+      await busy(t, async () => {
+        await api(`/api/staff/campaigns/${c.id}`, { method: 'DELETE' });
+        if (ui.drawer && ui.drawer.type === 'camp') closeDrawer();
+        toast('Campaign deleted'); await refresh();
+      });
+    },
+    async 'camp-status'(t) {
+      const c = campById(t.dataset.id);
+      if (!c || c.status === t.dataset.s) return;
+      await busy(t, async () => {
+        await api(`/api/staff/campaigns/${c.id}`, { method: 'POST', body: { status: t.dataset.s } });
+        toast(`${c.name}: ${CST[t.dataset.s][0]}`); await refresh();
+      });
+    },
+    async 'camp-count'(t) {
+      const c = campById(t.dataset.id);
+      const x = c && c.creators.find((y) => y.ref === t.dataset.ref);
+      if (!x) return;
+      const k = t.dataset.k;
+      const v = Math.max(0, (x[k] || 0) + Number(t.dataset.d));
+      if (v === (x[k] || 0)) return;
+      await busy(t, async () => {
+        await api(`/api/staff/campaigns/${c.id}/creators/${encodeURIComponent(x.ref)}`, { method: 'POST', body: { [k]: v } });
+        await refresh();
+      });
+    },
+    async 'camp-unassign'(t) {
+      const c = campById(t.dataset.id);
+      const x = c && c.creators.find((y) => y.ref === t.dataset.ref);
+      if (!x) return;
+      const name = crInfo(x).name;
+      if ((x.submitted || x.approved) && !confirm(`Take ${name} off ${c.name}? Their counts (${x.submitted} submitted, ${x.approved} approved) are removed too.`)) return;
+      await busy(t, async () => {
+        await api(`/api/staff/campaigns/${c.id}/creators/${encodeURIComponent(x.ref)}`, { method: 'DELETE' });
+        toast(`${name} taken off the campaign`); await refresh();
+      });
+    },
+    async 'camp-unlink'(t) {
+      await busy(t, async () => {
+        await api(`/api/staff/campaigns/${t.dataset.id}`, { method: 'POST', body: { reportId: null } });
+        toast('Brand report unlinked'); await refresh();
+      });
+    },
     'brand-edit'(t) { openDrawer({ type: 'brand', id: Number(t.dataset.id), live: false }); },
     async 'brand-pw'(t) {
       const b = D.brands.find((x) => x.id === Number(t.dataset.id));
@@ -782,9 +1146,10 @@
   /* ---------- events ---------- */
   document.addEventListener('click', async (e) => {
     if (!e.target.closest('.bellw')) closeBell();
+    if (!e.target.closest('#pop,[data-act="camp-menu"]')) closePop();
     const link = e.target.closest('a[href]');
     if (link && !link.dataset.act) return;
-    const t = e.target.closest('[data-act],[data-page],[data-open],[data-f]');
+    const t = e.target.closest('[data-act],[data-page],[data-open],[data-f],[data-view],[data-camp]');
     if (!t || t.tagName === 'SELECT') return;
     if (t.dataset.act) {
       const fn = ACT[t.dataset.act];
@@ -794,18 +1159,34 @@
       return;
     }
     if (t.dataset.f) { const [k, v] = t.dataset.f.split(':'); ui.f[k] = v; render(); return; }
+    if (t.dataset.view) {
+      ui.cview = t.dataset.view === 'grid' ? 'grid' : 'list';
+      try { localStorage.setItem(VIEW_KEY, ui.cview); } catch (err) { /* ignore */ }
+      document.querySelectorAll('.vtog [data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === ui.cview)));
+      $('#clist').innerHTML = campList();
+      return;
+    }
+    if (t.dataset.camp) { closeBell(); openDrawer({ type: 'camp', id: Number(t.dataset.camp), live: true }); return; }
     if (t.dataset.page) { go(t.dataset.page); return; }
     if (t.dataset.open) { closeBell(); openDrawer({ type: 'creator', key: t.dataset.open, live: true }); }
   });
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+      if (!$('#pop').hidden) return closePop(true);
       if ($('#dr').classList.contains('open')) return closeDrawer();
       closeBell(); closeMenu();
       return;
     }
     const t = e.target;
     if ((e.key === 'Enter' || e.key === ' ') && t.matches && t.matches('[role=button][tabindex], tr.click')) { e.preventDefault(); t.click(); }
+    // arrow keys move through the ⋯ menu
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && t.closest && t.closest('#pop')) {
+      e.preventDefault();
+      const items = [...$('#pop').querySelectorAll('button')];
+      const i = items.indexOf(t);
+      items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
+    }
     // keep keyboard focus inside the open drawer
     if (e.key === 'Tab' && $('#dr').classList.contains('open')) {
       const f = [...$('#dr').querySelectorAll('a[href],button:not([disabled]),input:not([type=hidden]):not([hidden]),select,textarea:not([hidden])')].filter((x) => x.offsetParent !== null);
@@ -826,6 +1207,22 @@
 
   document.addEventListener('change', async (e) => {
     const t = e.target;
+    if (t.id === 'csort') { ui.csort = t.value; $('#clist').innerHTML = campList(); return; }
+    if (t.id === 'assignSel' || t.id === 'linkReport') {
+      if (!t.value) return;
+      t.disabled = true;
+      try {
+        if (t.id === 'assignSel') {
+          await api(`/api/staff/campaigns/${t.dataset.id}/creators`, { method: 'POST', body: { refs: [t.value] } });
+          toast(`${t.selectedOptions[0].textContent} added to the campaign`);
+        } else {
+          await api(`/api/staff/campaigns/${t.dataset.id}`, { method: 'POST', body: { reportId: t.value } });
+          toast('Brand report linked');
+        }
+        await refresh();
+      } catch (err) { toast(err.message, true); await refresh(); }
+      return;
+    }
     if (t.id !== 'linkSel') return;
     t.disabled = true;
     try {
@@ -865,32 +1262,40 @@
             await refresh();
             passwordView('brand', body.contactName || body.brandName, body.email.toLowerCase(), r.password, 'Brand login created');
           }
-        } else if (form.id === 'campaignForm') {
-          const step = Number(form.dataset.step) || 1;
-          if (step === 1) {
-            if (!val('title')) throw Object.assign(new Error('Add a campaign name.'), { field: 'title' });
-            if (!val('brandName')) throw Object.assign(new Error('Add the brand.'), { field: 'brandName' });
-            // "lumen beauty" for a brand we know as "Lumen Beauty": use the known spelling
-            const known = [...D.brands, ...D.reports].find((x) => sameName(x.brandName, val('brandName')));
-            if (known) form.elements.brandName.value = known.brandName.trim();
+        } else if (form.id === 'campForm') {
+          if (!form.dataset.id) {
+            if (!stepOn(form)) return;
+            const r = await api('/api/staff/campaigns', { method: 'POST', body: campBody(form) });
+            await refresh();
+            openDrawer({ type: 'camp', id: r.campaign.id, live: true });
+            toast('Campaign created as a draft');
+          } else {
+            campCheck(form);
+            await api(`/api/staff/campaigns/${form.dataset.id}`, { method: 'POST', body: campBody(form) });
+            await refresh();
+            openDrawer({ type: 'camp', id: Number(form.dataset.id), live: true });
+            toast('Campaign saved');
           }
-          if (step < CAMP_STEPS.length) { campStep(step + 1); return; }
+        } else if (form.id === 'reportForm') {
+          if (!stepOn(form)) return;
           const body = {
             title: val('title'), brandName: val('brandName'), notes: val('notes'),
             creatorIds: [...form.querySelectorAll('input[name=creatorIds]:checked')].map((c) => c.value),
             brandIds: [...form.querySelectorAll('input[name=brandIds]:checked')].map((c) => Number(c.value)),
           };
+          const camp = form.dataset.campaign ? campById(form.dataset.campaign) : null;
           let r;
           try {
             const file = form.elements.brandLogo.files[0];
             body.brandLogo = file ? await uploadLogo(file) : '';
             r = await api('/api/campaign-reports/add', { method: 'POST', body });
           } catch (err) {
-            if (['title', 'brandName', 'brandLogo', 'notes'].includes(err.field)) campStep(1, false);
+            if (['title', 'brandName', 'brandLogo', 'notes'].includes(err.field)) goStep(1, false);
             throw err;
           }
+          if (camp) { try { await api(`/api/staff/campaigns/${camp.id}`, { method: 'POST', body: { reportId: r.id } }); } catch (err) { /* the report is made; link it from the campaign */ } }
           try { await refresh(); } catch (err) { /* it's saved; the list catches up on the next load */ }
-          campaignDone(body, r);
+          reportDone(body, r, camp);
         } else if (form.id === 'teamForm') {
           const body = { username: val('username'), password: form.elements.password.value };
           if (!body.username) throw Object.assign(new Error('Add a username.'), { field: 'username' });
@@ -900,7 +1305,11 @@
           passwordView('staff', body.username, body.username, body.password, 'Teammate added');
         }
       });
-    } catch (err) { formError(form, err); }
+    } catch (err) {
+      const sec = err.field && form.querySelector(`[name="${err.field}"]`) && form.querySelector(`[name="${err.field}"]`).closest('div[data-step]');
+      if (sec && sec.hidden && form.dataset.steps) goStep(Number(sec.dataset.step), false);
+      formError(form, err);
+    }
   });
 
   // typing /staff#brands into the address bar (or a bookmark) switches page
@@ -909,11 +1318,24 @@
     if (D && PAGES.includes(h) && h !== ui.page) go(h);
   });
 
-  let qTimer;
+  let qTimer, cqTimer;
+  document.addEventListener('input', (e) => {
+    if (e.target.id !== 'cq') return;
+    clearTimeout(cqTimer);
+    cqTimer = setTimeout(() => { ui.cq = e.target.value; $('#clist').innerHTML = campList(); }, 120);
+  });
   $('#q').addEventListener('input', (e) => {
     clearTimeout(qTimer);
     qTimer = setTimeout(() => { ui.q = e.target.value; render(); }, 120);
   });
+
+  $('#dr').addEventListener('focusin', (e) => { lastDrFocus = e.target; });
+
+  const popEl = document.createElement('div');
+  popEl.className = 'pop'; popEl.id = 'pop'; popEl.hidden = true; popEl.setAttribute('role', 'menu');
+  document.body.appendChild(popEl);
+  window.addEventListener('resize', () => closePop());
+  document.addEventListener('scroll', (e) => { if (!popEl.contains(e.target)) closePop(); }, true);
 
   /* ---------- boot ---------- */
   (async function boot() {

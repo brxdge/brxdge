@@ -409,6 +409,38 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_portal_sessions_account ON portal_sessions(kind, accountId);
 `);
 
+// --- CAMPAIGN WORKSPACE CAMPAIGNS (staff only, /staff → Campaigns) ---
+// The team's own campaign tracker: brief, checklist, deadline, owner and the
+// creators on it. NOT the public site's `campaigns` table (the case studies
+// on brxdge.ca) and NOT `campaign_reports` (the passcode-protected brand
+// reports); a campaign can point at one brand report through reportId.
+//
+// status: draft | active | review | wrapping | completed.
+// creators: JSON array of { ref, name, submitted, approved }, where ref is
+// 'r:<talents.id>' for a roster profile or 'a:<talent_accounts.id>' for a
+// talent login with no roster profile. Plain text on purpose, like
+// talent_accounts.talent_id (roster saves delete and re-insert rows).
+db.exec(`
+  CREATE TABLE IF NOT EXISTS workspace_campaigns (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    name          TEXT NOT NULL,
+    brandName     TEXT NOT NULL,
+    approver      TEXT NOT NULL DEFAULT '',
+    deadline      TEXT NOT NULL DEFAULT '',
+    deliverables  INTEGER NOT NULL DEFAULT 0,
+    owner         TEXT NOT NULL DEFAULT '',
+    platforms     TEXT NOT NULL DEFAULT '[]',
+    brief         TEXT NOT NULL DEFAULT '',
+    requirements  TEXT NOT NULL DEFAULT '[]',
+    status        TEXT NOT NULL DEFAULT 'draft',
+    creators      TEXT NOT NULL DEFAULT '[]',
+    reportId      TEXT,
+    createdBy     TEXT NOT NULL DEFAULT '',
+    createdAt     TEXT NOT NULL,
+    updatedAt     TEXT NOT NULL
+  );
+`);
+
 // A small helper matching the shape better-sqlite3's db.transaction() gave
 // us, since node:sqlite's DatabaseSync doesn't have that convenience
 // built in — this just wraps a function in BEGIN/COMMIT/ROLLBACK.
