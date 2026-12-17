@@ -199,7 +199,9 @@ td .acts{display:flex;gap:8px;justify-content:flex-end}
 .fl label,.fl .lb{display:flex;justify-content:space-between;font-size:14px;font-weight:600;margin-bottom:6px}
 .fl label small,.fl .lb small{font-weight:500;color:var(--mute)}
 .fl input[type=text],.fl input[type=email],.fl input[type=password],.fl select{width:100%;min-height:46px;background:#fff;border:1px solid #D9D5CE;border-radius:12px;padding:10px 12px;font-size:16px}
-.fl input:focus,.fl select:focus{border-color:#141414;outline:none;box-shadow:0 0 0 3px rgba(20,20,20,.08)}
+.fl textarea{width:100%;min-height:96px;resize:vertical;background:#fff;border:1px solid #D9D5CE;border-radius:12px;padding:10px 12px;font-size:16px;line-height:1.5}
+.fl input[type=file]{width:100%;font-size:14px;padding:12px;border:1px dashed #CFCAC2;border-radius:12px;background:#FBFAF8;cursor:pointer}
+.fl input:focus,.fl select:focus,.fl textarea:focus{border-color:#141414;outline:none;box-shadow:0 0 0 3px rgba(20,20,20,.08)}
 .fl [aria-invalid=true]{border-color:var(--r)}
 .fl .hint{font-size:13px;color:var(--mute);margin-top:6px}
 .fl .err{font-size:13px;color:var(--r);margin-top:6px}
@@ -209,6 +211,15 @@ td .acts{display:flex;gap:8px;justify-content:flex-end}
 .chk small{display:block;color:var(--mute);font-size:13px}
 .picks{display:grid;gap:4px;max-height:280px;overflow-y:auto;border:1px solid var(--line);border-radius:12px;padding:8px 12px}
 .picks .chk{padding:6px 0}
+.chk.cpick{align-items:center}
+.chk.cpick input{margin:0}
+/* Add a campaign: Basics / Creators / Review */
+.csteps{display:flex;gap:8px;list-style:none;margin:0;padding:0;counter-reset:cst}
+.csteps li{flex:1;display:flex;align-items:center;gap:8px;padding-top:10px;border-top:3px solid var(--line);font-size:14px;font-weight:600;color:var(--mute);counter-increment:cst}
+.csteps li:before{content:counter(cst);width:22px;height:22px;border-radius:50%;display:grid;place-items:center;flex:none;font-size:12px;background:var(--soft);color:#555}
+.csteps li.on,.csteps li.done{color:var(--ink);border-top-color:#141414}
+.csteps li.on:before{background:#141414;color:#fff}
+.csteps li.done:before{content:"\2713";background:var(--g);color:#fff}
 .opts{display:grid;gap:10px}
 .opt{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--line);border-radius:14px;padding:12px 14px;cursor:pointer}
 .opt:has(input:checked){border-color:#141414;background:#FBFAF8}
