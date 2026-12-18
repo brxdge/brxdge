@@ -319,7 +319,7 @@
   }
   const EV_IC = { start: 'star', ok: 'check', no: 'x', camp: 'flag', prog: 'chart', lock: 'lock', up: 'up', chg: 'edit', kit: 'kit' };
   // e.t is built from escaped parts above
-  const evItem = (e) => `<li class="ev ${e.k}"><span class="ev-ic">${icon(EV_IC[e.k])}</span><span class="ev-tx"><span class="ev-t">${e.t}</span>${e.s ? `<small>${esc(e.s)}</small>` : ''}</span>${e.at ? `<time datetime="${esc(e.at)}">${esc(when(e.at))}</time>` : ''}</li>`;
+  const evItem = (e) => `<li class="ev ${e.k === 'up' || e.k === 'chg' ? `e-${e.k}` : e.k}"><span class="ev-ic">${icon(EV_IC[e.k])}</span><span class="ev-tx"><span class="ev-t">${e.t}</span>${e.s ? `<small>${esc(e.s)}</small>` : ''}</span>${e.at ? `<time datetime="${esc(e.at)}">${esc(when(e.at))}</time>` : ''}</li>`;
 
   function pageHead(title, sub) {
     return `<div class="hello pg"><a class="back" href="#overview">${icon('back')}Overview</a><h1 class="disp" tabindex="-1">${esc(title)}</h1><p>${esc(sub)}</p></div>`;
@@ -842,16 +842,16 @@
       <h4>Creators</h4>
       ${c.creators.length ? `<table class="cp-crs"><thead><tr><th>Creator</th><th>Submitted</th><th>Approved</th></tr></thead><tbody>${c.creators.map((x) => `<tr><td>${esc(x.name)}</td><td>${x.submitted}</td><td>${x.approved}</td></tr>`).join('')}</tbody></table>` : '<p class="empty" style="margin-top:4px">The team is still choosing creators.</p>'}
       ${c.approver ? `<p class="cp-small">Client approver: ${esc(c.approver)}</p>` : ''}`;
-    return `<article class="cp" data-camp="${c.id}">
+    return `<article class="cp" id="cp-${c.id}" data-camp="${c.id}" tabindex="-1">
       <div class="cp-top">
         <span class="logo" aria-hidden="true">${c.brandLogo ? `<img src="${esc(c.brandLogo)}" alt="">` : esc(initials(c.brandName))}</span>
         <div class="cp-hd"><h3>${esc(c.name)}</h3>${meta ? `<p class="meta">${esc(meta)}</p>` : ''}${dueText ? `<p class="cp-due ${late}">${esc(dueText)}</p>` : ''}</div>
         <span class="cp-st ${esc(c.status)}">${esc(CST[c.status] || c.status)}</span>
       </div>
-      <div class="cp-prog">${bar('Submitted', t.s, c.deliverables, '')}${bar('Approved', t.a, c.deliverables, 'g')}</div>
       ${reviewBox(c)}
       ${contentBox(c)}
-      <details class="cp-more" ${needsReview(c) ? 'open' : ''}><summary>The plan: brief, checklist and creators</summary><div class="cp-plan">${plan}</div></details>
+      <div class="cp-prog">${bar('Submitted', t.s, c.deliverables, '')}${bar('Approved', t.a, c.deliverables, 'g')}</div>
+      <details class="cp-more"><summary>The plan: brief, checklist and creators</summary><div class="cp-plan">${plan}</div></details>
       ${c.report ? `<div class="cp-foot"><button class="btn ghost sm" type="button" data-open="${esc(c.report.id)}" data-camp-report="${c.id}">Open the report</button></div>` : ''}
     </article>`;
   }
@@ -866,36 +866,223 @@
     location.assign(`/${encodeURIComponent(r.slug)}-report`);
   }
 
-  function renderBrand(a, focusId) {
+  // ----- the brand's account: four pages, like the creator's -----
+  const BRAND_MENU = [
+    { label: 'Overview', icon: 'home', href: '#overview', view: '' },
+    { label: 'Summary', icon: 'chart', href: '#summary', view: 'summary' },
+    { label: 'Activity', icon: 'pulse', href: '#activity', view: 'activity' },
+    { label: 'Profile', icon: 'user', href: '#profile', view: 'profile' },
+  ];
+  let B = null; // the signed-in brand, as /api/brand/me returned it
+  let jumpTo = '';
+  const waitingContent = (a) => a.campaigns.flatMap((c) => (c.content || []).filter((x) => x.status === 'awaiting').map((x) => ({ c, x })));
+  const waitingCount = (a) => a.campaigns.filter(needsReview).length + waitingContent(a).length;
+  function jump(id) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.focus({ preventScroll: true });
+  }
+
+  function brandHome(a) {
     const name = a.contactName || a.brandName;
-    header(name, a.email, [{ label: 'Change password', icon: 'lock', act: () => { const f = $('#currentPassword'); f.closest('.card').scrollIntoView({ block: 'center' }); f.focus({ preventScroll: true }); } }]);
-    document.title = `${a.brandName} | BRXDGE`;
+    const plans = a.campaigns.filter(needsReview).sort(byDue);
+    const cont = waitingContent(a);
+    const waiting = plans.length + cont.length;
+    const live = a.campaigns.filter((c) => LIVE.includes(c.status));
+    const approvedN = a.campaigns.reduce((n, c) => n + (c.content || []).filter((x) => x.status === 'approved').length, 0);
+    const tagline = waiting ? `${plural(waiting, 'thing')} ${waiting === 1 ? 'is' : 'are'} waiting for you.`
+      : live.length ? `${a.brandName} has ${plural(live.length, 'live campaign')}. Nothing is waiting on you.`
+      : a.campaigns.length ? 'Nothing is waiting on you right now.' : 'Your BRXDGE manager shares each campaign here.';
     const order = (c) => (needsReview(c) ? 0 : (lastReview(c) || {}).state === 'changes' && c.status !== 'completed' ? 1 : c.status === 'completed' ? 3 : 2);
-    const camps = a.campaigns.slice().sort((x, y) => order(x) - order(y) || (x.deadline || '9999').localeCompare(y.deadline || '9999') || x.name.localeCompare(y.name));
-    const waiting = camps.filter(needsReview).length;
-    const reports = a.reports.length ? `<div class="reports">${a.reports.map((r) => `
+    const camps = a.campaigns.slice().sort((x, y) => order(x) - order(y) || byDue(x, y));
+    const next = plans[0] || live.slice().sort(byDue)[0];
+    const nextWait = next ? cont.filter((w) => w.c.id === next.id).length : 0;
+    const reports = a.reports.length ? `<section class="card"><h2>Reports</h2><p class="sub">Open a report to see how the work performed.</p><div class="reports">${a.reports.map((r) => `
         <article class="rep">
           <span class="logo">${r.brandLogo ? `<img src="${esc(r.brandLogo)}" alt="">` : esc(initials(r.brandName))}</span>
           <div><h3>${esc(r.title || r.brandName)}</h3><p class="meta">${r.creatorCount} creator${r.creatorCount === 1 ? '' : 's'} · ${r.postCount} post${r.postCount === 1 ? '' : 's'}${r.updatedAt ? ` · updated ${esc(fmtDate(r.updatedAt))}` : ''}</p></div>
           <button class="btn" data-open="${esc(r.id)}">Open report</button>
-        </article>`).join('')}</div>` : '';
-    main.innerHTML = `
-      <div class="hello">
-        <h1 class="disp">Welcome, ${esc(first(name))}</h1>
-        <p>${esc(a.brandName)} campaigns with BRXDGE. Review each plan, follow its progress and open its report.</p>
-        ${waiting ? `<span class="badge pending">${plural(waiting, 'campaign')} waiting for your review</span>` : ''}
+        </article>`).join('')}</div></section>` : '';
+    const list = camps.length ? `<h2 class="cp-sec" id="campsH">Your campaigns <span>${camps.length}</span></h2><div class="cps">${camps.map(campCard).join('')}</div>`
+      : `<section class="card"><h2>No campaigns yet</h2><p class="sub">Your BRXDGE manager shares each campaign here, so you can review the plan and follow it.</p></section>`;
+    return `
+      <div class="top"><div class="hello">
+        <h1 class="disp" tabindex="-1">Welcome, ${esc(first(name))}</h1>
+        <p>${esc(tagline)}</p>
+      </div></div>
+      ${camps.length ? `<section class="stats s3" aria-label="Your numbers">
+        ${tile('Campaigns', camps.length, live.length ? `${live.length} live now` : 'None live right now')}
+        ${tile('Waiting', waiting, waiting ? 'for your answer' : 'You are all caught up')}
+        ${tile('Approved', approvedN, approvedN === 1 ? 'piece of content' : 'pieces of content')}
+      </section>` : ''}
+      ${waiting ? `<section class="chg wt" id="waiting" tabindex="-1" aria-labelledby="waitH">
+        <h2 id="waitH">${icon('check')}${plural(waiting, 'thing')} waiting for you</h2>
+        ${plans.map((c) => `<div class="chg-it"><p class="chg-f"><b>${esc(c.name)}</b> · the plan needs your yes or your changes</p><button class="btn sm" type="button" data-goplan="${c.id}">Review the plan</button></div>`).join('')}
+        ${cont.map(({ c, x }) => `<div class="chg-it"><p class="chg-f"><b>${esc(x.name)}</b> · from ${esc(x.by || 'a creator')} · ${esc(c.name)}</p><button class="btn sm" type="button" data-cview="${c.id}" data-s="${esc(x.id)}">Watch and review</button></div>`).join('')}
+      </section>` : ''}
+      ${next ? `<section class="nx" aria-label="Next up">
+        <p class="nx-k">Next up</p>
+        <h2 class="disp">${esc(next.name)}</h2>
+        <p class="nx-l">${esc(next.brandName)}${due(next)[0] ? ` · ${esc(due(next)[0])}` : ''}</p>
+        <div class="nx-a"><button class="btn" type="button" data-goplan="${next.id}">${needsReview(next) ? 'Review the plan' : 'Read the plan'}</button>${nextWait ? `<button class="btn line" type="button" data-goct="${next.id}">${icon('check')}Review content (${nextWait})</button>` : ''}</div>
+      </section>` : ''}
+      ${reports ? `<div class="grid2"><div>${list}</div><div>${reports}</div></div>` : `<div class="one wide">${list}</div>`}`;
+  }
+
+  function brandSummary(a) {
+    const camps = a.campaigns;
+    const live = camps.filter((c) => LIVE.includes(c.status)).length;
+    const done = camps.filter((c) => c.status === 'completed').length;
+    const sum = (c) => c.creators.reduce((x, y) => ({ s: x.s + y.submitted, a: x.a + y.approved }), { s: 0, a: 0 });
+    const tot = camps.reduce((x, c) => { const t = sum(c); return { s: x.s + t.s, a: x.a + t.a, d: x.d + (c.deliverables || 0) }; }, { s: 0, a: 0, d: 0 });
+    const cont = waitingContent(a);
+    const waiting = camps.filter(needsReview).length + cont.length;
+    const people = new Map();
+    camps.forEach((c) => c.creators.forEach((x) => {
+      const k = x.name.trim().toLowerCase();
+      if (!people.has(k)) people.set(k, { name: x.name, camps: 0, s: 0, a: 0 });
+      const p = people.get(k); p.camps++; p.s += x.submitted; p.a += x.approved;
+    }));
+    return `${pageHead('Summary', `Your campaigns with BRXDGE so far.`)}
+      <div class="stats">
+        ${tile('Campaigns', camps.length, `${live} live · ${done} done`)}
+        ${tile('Submitted', tot.s, tot.s === 1 ? 'piece of content' : 'pieces of content')}
+        ${tile('Approved', tot.a, tot.d ? `of ${tot.d} planned` : 'Approved by the BRXDGE team')}
+        ${tile('Waiting', waiting, waiting ? 'for your answer' : 'You are all caught up')}
       </div>
-      ${camps.length ? `<h2 class="cp-sec">Campaigns <span>${camps.length}</span></h2><div class="cps">${camps.map((c) => campCard(c)).join('')}</div>`
-        : `<section class="card" style="margin-top:28px"><h2>No campaigns yet</h2><p class="sub">Your BRXDGE manager shares each campaign here, so you can review the plan and follow it.</p></section>`}
-      ${reports ? `<h2 class="cp-sec">${camps.length ? 'Other reports' : 'Reports'} <span>${a.reports.length}</span></h2>${reports}` : ''}
-      <div style="max-width:520px;margin-top:28px">${pwCard(a.passwordChangedAt)}</div>`;
+      <div class="grid2">
+        <div><section class="card">
+          <h2>By campaign</h2>
+          <p class="sub">Counts come from the BRXDGE team’s reviews.</p>
+          ${camps.length ? `<div class="srows">${camps.slice().sort(byDue).map((c) => {
+            const [d, late] = due(c), t = sum(c);
+            const w = (needsReview(c) ? 1 : 0) + cont.filter((x) => x.c.id === c.id).length;
+            return `<div class="srow">
+              <span class="srow-c">${logoTag(c)}<span><b>${esc(c.name)}</b><small>${esc(c.brandName)}</small>${d ? `<small class="${late}">${esc(d.replace(/^Due /, ''))}</small>` : ''}</span></span>
+              <span class="cp-st ${esc(c.status)}">${esc(CST[c.status] || c.status)}</span>
+              <span class="nums">
+                <span class="num"><b>${t.s}</b><small>submitted</small></span>
+                <span class="num"><b>${t.a}</b><small>approved</small></span>
+                <span class="num"><b>${w}</b><small>waiting</small></span>
+              </span>
+            </div>`;
+          }).join('')}</div>` : '<p class="empty">Your campaigns show up here once BRXDGE shares them.</p>'}
+        </section></div>
+        <div><section class="card">
+          <h2>Creators</h2>
+          <p class="sub">Who is working on your campaigns.</p>
+          ${people.size ? `<div class="list">${[...people.values()].map((p) => `<div class="it brand-it"><b>${esc(p.name)}</b><small>${esc(`${plural(p.camps, 'campaign')} · ${p.s} submitted · ${p.a} approved`)}</small></div>`).join('')}</div>` : '<p class="empty">The team is still choosing creators.</p>'}
+        </section></div>
+      </div>`;
+  }
+
+  function brandEvents(a) {
+    const ev = [];
+    const who = (x) => (x.mine ? 'You' : esc(x.by || 'A teammate'));
+    a.campaigns.forEach((c) => {
+      const nm = `<b>${esc(c.name)}</b>`;
+      ev.push({ at: c.createdAt, k: 'camp', t: `BRXDGE set up ${nm} for you`, s: [c.platforms.join(' · '), c.deliverables ? plural(c.deliverables, 'deliverable') : ''].filter(Boolean).join(' · ') });
+      c.reviews.forEach((r) => ev.push(r.state === 'approved'
+        ? { at: r.at, k: 'ok', t: `${who(r)} approved the plan for ${nm}`, s: r.note || '' }
+        : { at: r.at, k: 'chg', t: `${who(r)} asked for changes to the plan for ${nm}`, s: r.note || '' }));
+      (c.content || []).forEach((x) => {
+        const f = `<b>${esc(x.name)}</b>`;
+        ev.push({ at: x.sentAt, k: 'up', t: `${esc(x.by || 'A creator')}’s content is ready for you: ${f}`, s: c.name });
+        if (!x.decidedAt) return;
+        const by = x.mine ? 'You' : esc(x.decidedBy || 'The team');
+        ev.push(x.status === 'approved'
+          ? { at: x.decidedAt, k: 'ok', t: `${by} approved ${f}`, s: c.name }
+          : { at: x.decidedAt, k: 'chg', t: `${by} asked for changes on ${f}`, s: x.note || c.name });
+      });
+    });
+    a.reports.forEach((r) => ev.push({ at: r.updatedAt, k: 'prog', t: `Report: <b>${esc(r.title || r.brandName)}</b>`, s: `${plural(r.creatorCount, 'creator')} · ${plural(r.postCount, 'post')}` }));
+    const time = (e) => (e.at ? Date.parse(e.at) || 0 : 0);
+    return ev.sort((x, y) => time(y) - time(x));
+  }
+  function brandActivity(a) {
+    const ev = brandEvents(a);
+    return `${pageHead('Activity', 'What happened on your campaigns, newest first.')}
+      <section class="card ev-card">${ev.length ? `<ol class="evs">${ev.map(evItem).join('')}</ol>` : '<p class="empty">Nothing yet. Updates show up here as your campaigns move.</p>'}</section>`;
+  }
+
+  function brandProfile(a) {
+    return `${pageHead('Profile', 'Your login with BRXDGE.')}
+      <div class="one">
+        <section class="card">
+          <h2>Your details</h2>
+          <p class="sub">What BRXDGE has on file for this login.</p>
+          <div class="f"><label for="bName">Name</label><input id="bName" value="${esc(a.contactName || '')}" readonly></div>
+          <div class="f"><label for="bBrand">Brand</label><input id="bBrand" value="${esc(a.brandName)}" readonly></div>
+          <div class="f"><label for="bEmail">Email</label><input id="bEmail" value="${esc(a.email)}" readonly aria-describedby="bHint"><div class="hint" id="bHint">To change any of these, ask your BRXDGE manager.</div></div>
+        </section>
+        <section class="card">
+          <h2>Account</h2>
+          <dl class="facts">
+            <div><dt>Campaigns</dt><dd>${a.campaigns.length}</dd></div>
+            <div><dt>Reports</dt><dd>${a.reports.length + a.campaigns.filter((c) => c.report).length}</dd></div>
+            ${a.createdAt ? `<div><dt>Member since</dt><dd>${esc(fmtDate(a.createdAt))}</dd></div>` : ''}
+          </dl>
+          <p class="more"><button class="btn ghost sm" type="button" data-signout>${icon('out')}Sign out</button></p>
+        </section>
+      </div>`;
+  }
+
+  // phones: the same tab bar as the creator's, with "Review" in the middle
+  // while something waits for the brand
+  function brandTabBar(v) {
+    let nav = $('#tabs');
+    if (!nav) {
+      nav = document.createElement('nav');
+      nav.id = 'tabs'; nav.className = 'tabs'; nav.setAttribute('aria-label', 'Your account');
+      document.body.appendChild(nav);
+      document.body.classList.add('has-tabs');
+      nav.addEventListener('click', (e) => {
+        if (e.target.closest('[data-review-any]')) {
+          if (viewOf()) { jumpTo = 'waiting'; location.hash = '#overview'; } else jump('waiting');
+          return;
+        }
+        const a = e.target.closest('a[href^="#"]');
+        if (a && (a.hash === location.hash || (!viewOf() && a.dataset.view === ''))) { e.preventDefault(); pageTop(); }
+      });
+    }
+    const tab = (href, view, ic, label) => `<a href="${href}" data-view="${view}"${view === v ? ' aria-current="page"' : ''}>${icon(ic)}<span>${label}</span></a>`;
+    const n = waitingCount(B);
+    const mid = n ? `<button class="tab-up" type="button" data-review-any aria-label="Review, ${n} waiting">${icon('check')}<span>Review</span><i class="tb" aria-hidden="true">${n}</i></button>` : '';
+    nav.innerHTML = `${tab('#overview', '', 'home', 'Home')}${tab('#summary', 'summary', 'chart', 'Summary')}${mid}${tab('#activity', 'activity', 'pulse', 'Activity')}${tab('#profile', 'profile', 'user', 'Profile')}`;
+  }
+
+  function showBrand(opts = {}) {
+    const v = viewOf();
+    markView(v);
+    brandTabBar(v);
+    document.title = v ? `${PAGES[v]} | BRXDGE` : `${B.brandName} | BRXDGE`;
+    main.innerHTML = v === 'profile' ? brandProfile(B) : v === 'activity' ? brandActivity(B) : v === 'summary' ? brandSummary(B) : brandHome(B);
+    if (v === 'profile') main.querySelector('[data-signout]').addEventListener('click', signOut);
+    else if (!v) wireBrandHome(B);
+    if (opts.moved) pageTop();
+    if (opts.focusId) { const el = document.getElementById(`rv-${opts.focusId}`); if (el) el.focus({ preventScroll: false }); }
+    if (jumpTo) { const id = jumpTo; jumpTo = ''; setTimeout(() => jump(id), 60); }
+  }
+  function wireBrandHome(a) {
     main.querySelectorAll('[data-open]').forEach((btn) => btn.addEventListener('click', () => {
       const camp = btn.dataset.campReport ? a.campaigns.find((c) => String(c.id) === btn.dataset.campReport) : null;
       openReport(camp ? camp.report : a.reports.find((x) => x.id === btn.dataset.open));
     }));
+    main.querySelectorAll('[data-goplan]').forEach((btn) => btn.addEventListener('click', () => {
+      const card = document.getElementById(`cp-${btn.dataset.goplan}`);
+      if (!card) return;
+      const d = card.querySelector('.cp-more'); if (d) d.open = true;
+      jump(document.getElementById(`rv-${btn.dataset.goplan}`) ? `rv-${btn.dataset.goplan}` : `cp-${btn.dataset.goplan}`);
+    }));
+    main.querySelectorAll('[data-goct]').forEach((btn) => btn.addEventListener('click', () => jump(`ct-${btn.dataset.goct}`)));
     wireReviews(a);
-    wirePw();
-    if (focusId) { const el = document.getElementById(`rv-${focusId}`); if (el) el.focus({ preventScroll: false }); }
+  }
+  function startBrand(a) {
+    B = a;
+    header(a.contactName || a.brandName, a.email, BRAND_MENU);
+    showBrand();
+    window.addEventListener('hashchange', () => showBrand({ moved: true }));
   }
 
   let bdlg = null;
@@ -940,7 +1127,7 @@
       try {
         const fresh = await api(`/api/brand/campaigns/${c.id}/content/${encodeURIComponent(sid)}/review`, { method: 'POST', body: JSON.stringify({ state, note }) });
         bdlg.close();
-        renderBrand(fresh, c.id);
+        B = fresh; showBrand({ focusId: c.id });
         toast(state === 'approved' ? 'Approved. The BRXDGE team has been told.' : 'Sent. The BRXDGE team will work on the changes.');
       } catch (ex) { btn.disabled = false; err.textContent = ex.message; err.classList.add('on'); }
     };
@@ -961,7 +1148,7 @@
       btn.disabled = true;
       try {
         const fresh = await api(`/api/brand/campaigns/${id}/review`, { method: 'POST', body: JSON.stringify({ state, note }) });
-        renderBrand(fresh, id);
+        B = fresh; showBrand({ focusId: id });
         toast(state === 'approved' ? 'Approved. The BRXDGE team has been told.' : 'Sent. The BRXDGE team will update the plan.');
       } catch (ex) {
         btn.disabled = false;
@@ -997,7 +1184,7 @@
     const intro = window.BrxIntro; // the BRXDGE workspace intro (intro.js)
     try {
       const me = await api(`/api/${session.kind}/me`);
-      session.kind === 'brand' ? renderBrand(me) : startTalent(me);
+      session.kind === 'brand' ? startBrand(me) : startTalent(me);
       if (intro) intro.done();
     } catch (e) {
       if (e.message === 'Signed out') return;

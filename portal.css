@@ -505,3 +505,29 @@ svg.i{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke
 .ct-link{display:grid;justify-items:center;gap:10px;color:#eee;text-align:center;padding:24px}
 .ct-link svg{width:30px;height:30px}
 @media(max-width:600px){.ctdlg{width:100%;margin:auto 0 0;border-radius:20px 20px 0 0;max-height:94dvh}.ct-media{padding:8px}}
+
+/* ---------- brand account: waiting banner, tab badge, phone fixes ---------- */
+.chg.wt{background:color-mix(in srgb,var(--focus) 8%,var(--panel));border-color:color-mix(in srgb,var(--focus) 28%,transparent)}
+.chg.wt:focus{outline:none}
+.chg.wt h2{color:var(--focus)}
+.chg.wt .chg-it{border-top-color:color-mix(in srgb,var(--focus) 20%,transparent)}
+.cps .cp:focus,.cps .cp:focus-visible{outline:none}
+.cp-prog{margin-top:18px}
+.cp-rv+.cp-ct,.cp-rv+.cp-prog{margin-top:16px}
+.reports{display:grid;gap:12px;margin-top:12px}
+.tabs .tab-up{position:relative}
+.tabs .tab-up .tb{position:absolute;top:-30px;left:calc(50% + 12px);min-width:22px;height:22px;padding:0 6px;border-radius:99px;background:var(--bad);color:#fff;font:700 12px/22px system-ui,sans-serif;font-style:normal;text-align:center;border:2px solid var(--panel);box-sizing:content-box}
+@media(max-width:600px){
+  .cp-rv{padding:14px}
+  .cp-rv .cp-acts .btn{flex:1 1 auto}
+  .cp-ask .cp-acts .btn{flex:1 1 auto}
+  .ct{grid-template-columns:auto minmax(0,1fr)}
+  .ct .up-st{grid-column:2;justify-self:start}
+  .ct .up-fix{margin-left:0}
+  .ct .up-fix .btn{width:100%}
+  .cp-foot{justify-content:stretch}
+  .rep .btn{width:100%}
+}
+.ev.e-chg .ev-ic{background:var(--warn-bg);color:var(--warn)}
+.card .sub+.f,.card .sub+form .f:first-child{margin-top:14px}
+@media(min-width:961px){.one.wide{max-width:none}}
