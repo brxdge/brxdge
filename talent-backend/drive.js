@@ -103,6 +103,11 @@ async function rename(id, name) {
   await call('PATCH', `/drive/v3/files/${encodeURIComponent(id)}`, { query: { fields: 'id' }, json: { name: folderName(name) } });
 }
 
+// Move a file to the Drive bin (it can still be restored from there for 30 days).
+async function trash(id) {
+  await call('PATCH', `/drive/v3/files/${encodeURIComponent(id)}`, { query: { fields: 'id' }, json: { trashed: true } });
+}
+
 // Start a resumable upload into `parent`. Returns the session URL the
 // pieces are sent to (kept on our server, never sent to the browser).
 async function startUpload({ name, mime, size, parent }) {
@@ -207,6 +212,6 @@ async function download(id, range) {
 }
 
 module.exports = {
-  enabled, download, createFolder, rename, startUpload, sendPiece, campaignFolder, creatorFolder, campaignFolderName,
+  enabled, download, createFolder, rename, trash, startUpload, sendPiece, campaignFolder, creatorFolder, campaignFolderName,
   CHUNK, MAX_BYTES, root: () => ROOT,
 };

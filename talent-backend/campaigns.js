@@ -304,6 +304,7 @@ module.exports = function registerCampaigns(app, { db, requireAuth }) {
       x.progressAt = at;
     }
     if (s.client && b.state !== 'approved') delete s.client; // taking an approval back pulls it back from the brand too
+    if (b.state !== 'approved') { delete s.archivedAt; delete s.archivedBy; } // only approved work is archived
     s.state = b.state;
     s.note = b.state === 'changes' ? note : '';
     s.changesFrom = b.state === 'changes' ? 'staff' : undefined;
@@ -312,6 +313,54 @@ module.exports = function registerCampaigns(app, { db, requireAuth }) {
     // a request for changes starts (or joins) the conversation on this submission
     if (b.state === 'changes') threads.add(s, { role: 'staff', by: s.reviewedBy, text: note, kind: 'changes', at });
     db.prepare(`UPDATE workspace_campaigns SET creators = ?, submissions = ?, updatedAt = ? WHERE id = ?`).run(JSON.stringify(creators), JSON.stringify(subs), nowIso(), c.id);
+    res.json({ ok: true, campaign: shape(find(c.id)) });
+  });
+
+  // ---- archive: approved work the team is done with leaves the review boards ----
+  // Body: { sids: [submission ids], archived: true | false }. Staff only. It
+  // still counts for the creator and the brand: this only tidies the boards.
+  app.post('/api/staff/campaigns/:id/archive-submissions', requireAuth, (req, res) => {
+    const c = find(req.params.id);
+    if (!c) return res.status(404).json({ error: 'That campaign no longer exists.' });
+    const b = req.body || {};
+    const ids = new Set(Array.isArray(b.sids) ? b.sids.map(String) : []);
+    const subs = list(c.submissions);
+    const at = nowIso();
+    let n = 0;
+    subs.forEach((s) => {
+      if (!ids.has(s.id) || s.state === 'replaced') return;
+      if (b.archived === false) { if (s.archivedAt) { delete s.archivedAt; delete s.archivedBy; n++; } }
+      else if (s.state === 'approved' && !s.archivedAt) { s.archivedAt = at; s.archivedBy = req.session.username || ''; n++; }
+    });
+    if (!n) return res.status(400).json({ error: b.archived === false ? 'Those are not archived.' : 'Only approved submissions can be archived.' });
+    db.prepare(`UPDATE workspace_campaigns SET submissions = ?, updatedAt = ? WHERE id = ?`).run(JSON.stringify(subs), at, c.id);
+    res.json({ ok: true, count: n, campaign: shape(find(c.id)) });
+  });
+
+  // ---- delete a submission: its record, its conversation and its file ----
+  // What was counted for the creator is taken back (submitted, and approved if
+  // the brand had approved it). Older versions it replaced go with it.
+  app.delete('/api/staff/campaigns/:id/submissions/:sid', requireAuth, (req, res) => {
+    const c = find(req.params.id);
+    if (!c) return res.status(404).json({ error: 'That campaign no longer exists.' });
+    const subs = list(c.submissions);
+    const s = subs.find((x) => x.id === req.params.sid && x.state !== 'replaced');
+    if (!s) return res.status(404).json({ error: 'That upload is no longer on this campaign.' });
+    const gone = new Set([s.id]);
+    for (let id = s.replaces; id && gone.size < 60;) { const p = subs.find((y) => y.id === id); if (!p || gone.has(p.id)) break; gone.add(p.id); id = p.replaces; }
+    const creators = list(c.creators);
+    const me = creators.find((y) => y.ref === s.ref);
+    if (me) {
+      if (s.client && s.client.status === 'approved') me.approved = Math.max(0, (me.approved || 0) - 1);
+      me.submitted = Math.max(0, (me.submitted || 0) - 1);
+      me.progressAt = nowIso();
+    }
+    db.prepare(`UPDATE workspace_campaigns SET creators = ?, submissions = ?, updatedAt = ? WHERE id = ?`)
+      .run(JSON.stringify(creators), JSON.stringify(subs.filter((x) => !gone.has(x.id))), nowIso(), c.id);
+    subs.filter((x) => gone.has(x.id)).forEach((x) => {
+      if (x.fileKey) files.removeFile(x.fileKey);
+      if (x.fileId) drive.trash(x.fileId).catch((e) => console.error('could not remove the file from Drive:', e.message));
+    });
     res.json({ ok: true, campaign: shape(find(c.id)) });
   });
 

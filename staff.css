@@ -557,3 +557,11 @@ td .acts{display:flex;gap:8px;justify-content:flex-end}
 
 .rvh .rvhr{display:flex;align-items:center;gap:12px}
 .rvh .rvhr .btn{font-weight:600;color:var(--ink)}
+
+/* ---------- archive ---------- */
+.rvtools{flex-wrap:wrap;align-items:center}
+.rvarch{margin-left:auto;font-size:13px;font-weight:600;color:var(--mute);padding:4px 10px;border-radius:99px;border:1px solid var(--line);background:#fff;min-height:28px}
+.rvarch:hover{color:var(--ink);border-color:#cfcac2}
+.rvarch+em{margin-left:8px!important}
+.rvbtns .btn.bad{color:#FF9A8A;border-color:#6B3A33}
+.rvbtns .btn.bad:hover{background:#3b2522}
