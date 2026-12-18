@@ -14,6 +14,7 @@
 // portal_sessions (hashed) so a redeploy doesn't sign everyone out.
 
 const crypto = require('crypto');
+const { Readable } = require('stream');
 const bcrypt = require('bcryptjs');
 const express = require('express');
 const drive = require('./drive');
@@ -537,15 +538,17 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
     res.json({ done: true, account: talentPublic(q.talentById.get(req.account.id)) });
   });
 
-  // ---- the team opening a file kept on the server (no Google Drive) ----
+  // ---- opening an uploaded file: kept on the server, or in Google Drive ----
   // The page can't send its sign-in with a plain link or a video player, so
-  // staff ask for a link that works for 15 minutes (POST), then open it (GET).
+  // staff and brands ask for a link that works for 15 minutes, then open it
+  // (GET). A file in Drive is streamed through the server with its own
+  // Google sign-in, so nobody needs a Google account or access to the Drive.
   const FILE_SECRET = crypto.randomBytes(32);
   const fileSig = (cid, sid, exp) => crypto.createHmac('sha256', FILE_SECRET).update(`${cid}.${sid}.${exp}`).digest('hex');
   const findSub = (cid, sid) => {
     const c = db.prepare(`SELECT id, submissions FROM workspace_campaigns WHERE id = ?`).get(Number(cid));
     const sub = c ? jsonList(c.submissions).find((x) => x.id === String(sid)) : null;
-    return sub && sub.fileKey ? sub : null;
+    return sub && (sub.fileKey || sub.fileId) ? sub : null;
   };
   app.post('/api/staff/campaigns/:id/submissions/:sid/file-link', requireAuth, (req, res) => {
     const sub = findSub(req.params.id, req.params.sid);
@@ -559,15 +562,31 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
     const ok = Number.isFinite(exp) && exp > Date.now() && sig.length === want.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(want));
     if (!ok) return res.status(403).type('text/plain').send('This link has expired. Open the file again from the campaign.');
     const sub = findSub(req.params.id, req.params.sid);
-    const file = sub && files.abs(sub.fileKey);
-    if (!file) return res.status(404).type('text/plain').send('That file is no longer here.');
-    res.set({
-      'Content-Type': files.typeOf(sub.fileKey),
+    const headers = (type) => ({
+      'Content-Type': type,
       'Content-Disposition': `${req.query.dl ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(sub.name).replace(/['()]/g, escape)}`,
       'X-Content-Type-Options': 'nosniff',
       'Content-Security-Policy': 'sandbox',
       'Cache-Control': 'private, no-store',
     });
+    if (sub && sub.fileId && !sub.fileKey) {
+      return drive.download(sub.fileId, req.headers.range).then((up) => {
+        res.status(up.status);
+        res.set(headers(files.typeOf(sub.name)));
+        res.set('Accept-Ranges', 'bytes');
+        ['content-length', 'content-range'].forEach((h) => { if (up.headers.get(h)) res.set(h, up.headers.get(h)); });
+        const body = Readable.fromWeb(up.body);
+        res.on('close', () => body.destroy());
+        body.on('error', () => res.destroy());
+        body.pipe(res);
+      }).catch((e) => {
+        console.error('drive download failed:', e.message);
+        if (!res.headersSent) res.status(502).type('text/plain').send('We couldn\'t get that file from Google Drive. Try again in a minute.');
+      });
+    }
+    const file = sub && files.abs(sub.fileKey);
+    if (!file) return res.status(404).type('text/plain').send('That file is no longer here.');
+    res.set(headers(files.typeOf(sub.fileKey)));
     res.sendFile(file, (e) => { if (e && !res.headersSent) res.status(404).type('text/plain').send('That file is no longer here.'); });
   });
 
@@ -728,11 +747,11 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
     if (!t) return;
     if (!t.x.client.viewedAt) { t.x.client.viewedAt = nowIso(); t.x.client.viewedBy = req.account.contactName || req.account.brandName; saveSubs(t.c, t.subs); }
     const out = { name: t.x.name, kind: t.x.kind || 'file', link: t.x.kind === 'link' ? t.x.link : '', mime: t.x.mime || '', note: t.x.creatorNote || '' };
-    if (t.x.fileKey) {
+    if (t.x.fileKey || t.x.fileId) {
       const exp = Date.now() + 15 * 60 * 1000;
       out.url = `/api/submission-file/${t.c.id}/${encodeURIComponent(t.x.id)}?exp=${exp}&sig=${fileSig(t.c.id, t.x.id, exp)}`;
-      out.type = files.typeOf(t.x.fileKey);
-    } else if (t.x.fileId) out.driveId = t.x.fileId;
+      out.type = files.typeOf(t.x.fileKey || t.x.name);
+    }
     res.json(out);
   });
   app.post('/api/brand/campaigns/:id/content/:sid/review', requirePortal('brand'), (req, res) => {

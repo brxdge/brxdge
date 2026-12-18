@@ -1552,7 +1552,6 @@
     const next = waiting && pos + 1 < queue.length ? queue[pos + 1] : null;
     const href = v.link && /^https?:\/\//i.test(v.link) ? v.link : '';
     const media = v.url ? (/^image\//.test(v.type) ? `<img src="${esc(API + v.url)}" alt="${esc(item.name)}">` : /pdf/.test(v.type) ? `<a class="btn" href="${esc(API + v.url)}" target="_blank" rel="noopener">Open PDF</a>` : `<video controls playsinline preload="metadata" src="${esc(API + v.url)}"></video>`)
-      : v.driveId ? `<iframe src="https://drive.google.com/file/d/${encodeURIComponent(v.driveId)}/preview" allow="autoplay" title="${esc(item.name)}"></iframe>`
       : href ? `<div class="ct-link">${icon('link')}<b>${esc(new URL(href).hostname.replace(/^www\./, ''))}</b><a class="btn" href="${esc(href)}" target="_blank" rel="noopener">Open the post</a></div>`
       : '<p class="up-help">This file is no longer here.</p>';
     bdlg.innerHTML = `<form id="ctForm" novalidate>
