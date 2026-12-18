@@ -223,10 +223,14 @@
   const PAGES = { profile: 'Profile', activity: 'Activity', summary: 'Summary' };
   const TALENT_MENU = [
     { label: 'Overview', icon: 'home', href: '#overview', view: '' },
-    { label: 'Profile', icon: 'user', href: '#profile', view: 'profile' },
-    { label: 'Activity', icon: 'pulse', href: '#activity', view: 'activity' },
+    { label: 'Campaigns', icon: 'flag', href: '#campaigns', view: 'campaigns' },
+    { label: 'Submissions', icon: 'up', href: '#submissions', view: 'submissions' },
     { label: 'Summary', icon: 'chart', href: '#summary', view: 'summary' },
+    { label: 'Activity', icon: 'pulse', href: '#activity', view: 'activity' },
+    { label: 'Profile', icon: 'user', href: '#profile', view: 'profile' },
   ];
+  const TPAGES = ['campaigns', 'submissions', 'summary', 'activity', 'profile'];
+  const TLABEL = { campaigns: 'Campaigns', submissions: 'Submissions', summary: 'Summary', activity: 'Activity', profile: 'Profile' };
   const BADGE = { pending: 'Under review', approved: 'Approved', declined: 'Not approved' };
   const UST = { submitted: 'In review', approved: 'Approved', changes: 'Changes asked' };
   let T = null; // the signed-in creator, as /api/talent/me returned it
@@ -279,7 +283,7 @@
       <p class="tc-nums"><span><b>${c.submitted}</b> submitted</span><span><b>${c.approved}</b> approved</span>${c.pay ? `<span><b>${esc(money(c.earned))}</b> earned</span><span class="tc-pay">${esc(money(c.pay))} per approved post</span>` : ''}</p>
       ${subs.length ? `<div class="ups"><h4>Your submissions</h4><ul>${subs.map((s) => upItem(c, s)).join('')}</ul></div>` : ''}
       ${canUpload(c) ? `<div class="cp-acts">${upBtn(c, null, 'Submit content')}</div>` : ''}
-      <details class="cp-more" data-brief="${c.id}"><summary>Brief and checklist</summary><div class="cp-plan">${campPlan(c, c.deliverables ? `<p class="cp-small">${plural(c.deliverables, 'deliverable')} in total${c.creatorCount > 1 ? `, across ${c.creatorCount} creators` : ''}.</p>` : '')}</div></details>
+      <details class="cp-more" data-brief="${c.id}" open><summary>Brief and checklist</summary><div class="cp-plan">${campPlan(c, c.deliverables ? `<p class="cp-small">${plural(c.deliverables, 'deliverable')} in total${c.creatorCount > 1 ? `, across ${c.creatorCount} creators` : ''}.</p>` : '')}</div></details>
     </article>`;
   }
   function openCamp(c) {
@@ -353,85 +357,158 @@
     }
     return `<aside class="mk none" id="mk" tabindex="-1" aria-label="Your media kit"><span class="mk-ph">${icon('kit')}</span><div class="mk-tx">${body}${act}</div></aside>`;
   }
+  // ----- the creator's pages -----
+  let tFilter = 'all', cSearch = '', sFilter = '', sSearch = '';
+  const talentRoute = () => {
+    const h = location.hash.slice(1), m = /^campaign\/(\d+)$/.exec(h);
+    return m ? { v: 'campaign', id: Number(m[1]) } : { v: TPAGES.includes(h) ? h : '', id: 0 };
+  };
+  const allSubs = (a) => work(a).mine.flatMap((c) => subsOf(c).map((s) => ({ c, s }))).sort((m, n) => String(n.s.at).localeCompare(String(m.s.at)));
+  const fixesOf = (a) => allSubs(a).filter(({ s }) => s.state === 'changes');
+  const shortDue = (c) => (due(c)[0] || '').split(' · ').pop();
+  const SUB_PILL = { submitted: ['waiting', 'In review'], approved: ['approved', 'Approved'], changes: ['changes', 'Changes asked'] };
+
+  // a campaign as a card; mine, or open for anyone to join
+  function tCard(c, isOpen) {
+    const [dueText, late] = due(c);
+    const subs = isOpen ? [] : subsOf(c);
+    const fix = subs.filter((s) => s.state === 'changes').length, rev = subs.filter((s) => s.state === 'submitted').length;
+    const st = isOpen ? 'waiting' : fix ? 'changes' : rev ? 'waiting' : c.approved ? 'approved' : 'soft';
+    const pill = isOpen ? 'Open to join' : fix ? `${fix} to fix` : rev ? `${rev} in review` : c.status === 'completed' ? 'Finished' : c.approved ? `${c.approved} approved` : 'Nothing sent yet';
+    const meta = [c.platforms.join(' · '), c.deliverables ? plural(c.deliverables, 'deliverable') : ''].filter(Boolean).join(' · ');
+    return `<a class="bc ${st}" href="#campaign/${c.id}" data-bc="${c.id}">
+      <span class="bc-top">${logoTag(c)}<span class="bc-hd"><b>${esc(c.name)}</b><small>${esc(c.brandName)}</small></span>${isOpen ? '' : `<span class="cp-st ${esc(c.status)}">${esc(TST[c.status] || c.status)}</span>`}</span>
+      ${meta ? `<span class="bc-meta">${esc(meta)}</span>` : ''}
+      ${dueText ? `<span class="bc-due ${late}">${esc(dueText)}</span>` : ''}
+      ${c.pay ? `<span class="tc-pay">${esc(money(c.pay))} per approved post</span>` : ''}
+      ${isOpen ? '' : `<span class="tc-nums"><span><b>${c.submitted}</b> submitted</span><span><b>${c.approved}</b> approved</span>${c.pay ? `<span><b>${esc(money(c.earned))}</b> earned</span>` : ''}</span>`}
+      <span class="bc-foot"><span class="bc-pill ${st}">${esc(pill)}</span><span class="bc-go">Open${icon('go')}</span></span>
+    </a>`;
+  }
+  const tSeg = (label, n, d, cls) => `<span class="bs ${cls}"><i class="bs-t"><i data-w="${d ? Math.min(100, Math.round(n / d * 100)) + '%' : '0%'}" style="width:0"></i></i><small>${label}</small><b>${n}</b></span>`;
+
   function overviewView(a) {
-    const status = a.status;
-    const approved = status === 'approved';
+    const status = a.status, approved = status === 'approved';
     const { mine, open } = work(a);
     const live = mine.filter((c) => LIVE.includes(c.status));
-    const next = live.slice().sort(byDue)[0]; // the live campaign due soonest
+    const fixes = fixesOf(a);
     const tot = totals(mine);
-    const fixes = [];
-    mine.forEach((c) => subsOf(c).forEach((s) => { if (s.state === 'changes') fixes.push({ c, s }); }));
-    const steps = [
-      ['Account created', fmtDate(a.createdAt), 'done'],
-      ['Under review', status === 'pending' ? 'The BRXDGE team looks at your channels and content.' : 'Reviewed', status === 'pending' ? 'now' : 'done'],
-      [status === 'declined' ? 'Not a fit right now' : 'Approved', status === 'declined' ? 'Thanks for applying. You are welcome to apply again as your channels grow.' : 'We email you as soon as it happens.', status === 'pending' ? '' : 'done'],
-    ];
-    const tagline = welcome ? 'Your account is ready and your application is with the BRXDGE team.'
-      : !approved ? 'Your BRXDGE talent account.'
-      : live.length ? `You are on ${plural(live.length, 'live campaign')}${open.length ? `, and ${plural(open.length, 'campaign')} ${open.length === 1 ? 'is' : 'are'} open to join` : ''}.`
-      : open.length ? `${plural(open.length, 'campaign')} ${open.length === 1 ? 'is' : 'are'} open to join.` : 'No live campaigns right now. New ones show up here.';
-
-    const left = [
-      approved ? '' : `<section class="card">
-        <h2>Application</h2>
-        <p class="sub">Where things stand.</p>
-        <ol class="steps">${steps.map(([t, s2, c], i) => `<li class="${c}"><span class="dot">${c === 'done' ? '✓' : i + 1}</span><span><b>${t}</b><small>${esc(s2)}</small></span></li>`).join('')}</ol>
-      </section>`,
-      approved || mine.length ? `<section class="card" id="yours" tabindex="-1" aria-labelledby="yoursH">
-        <h2 id="yoursH">Your campaigns</h2>
-        <p class="sub">Send your content for each one here. The BRXDGE team reviews it.</p>
-        ${mine.length ? `<div class="tcs">${mine.map(talentCamp).join('')}</div>` : '<p class="empty">Nothing yet. When the team puts you on a campaign, it shows up here with its brief.</p>'}
-      </section>` : '',
-    ].join('');
-    const right = [
-      approved ? '' : `<section class="card">
-        <h2>Your details</h2>
-        <p class="sub">${status === 'declined' ? 'Keep your channels up to date in case you apply again.' : 'The team reviews the channels in your details. Make sure they are right.'}</p>
-        <p class="more"><a class="btn ghost sm" href="#profile">Check your details</a></p>
-      </section>`,
-      open.length ? `<section class="card">
-        <h2>Open campaigns</h2>
-        <p class="sub">Open to every BRXDGE creator. Join one and the team will be in touch.</p>
-        <div class="tcs">${open.map(openCamp).join('')}</div>
-      </section>` : '',
-      a.campaigns.length ? `<section class="card">
-        <h2>Past brand campaigns</h2>
-        <p class="sub">Brand reports you appear in.</p>
-        <div class="list">${a.campaigns.map((c) => `<div class="it"><span><b>${esc(c.title || c.brandName)}</b><br><small>${esc(c.brandName)}</small></span><small>${esc(fmtDate(c.updatedAt))}</small></div>`).join('')}</div>
-      </section>` : '',
-    ].join('');
-
-    return `
-      <div class="top">
-        <div class="hello">
-          <h1 class="disp" tabindex="-1">${welcome ? 'You are in' : 'Hi'}, ${esc(first(a.name))}</h1>
-          <p>${esc(tagline)}</p>
-          ${approved ? '' : `<span class="badge ${esc(status)}">${esc(BADGE[status] || status)}</span>`}
-        </div>
-        ${kitCard(a)}
-      </div>
-      ${approved || mine.length ? `<section class="stats s3" aria-label="Your numbers">
-        ${tile('Campaigns', mine.length, live.length ? `${live.length} live now` : mine.length ? 'None live right now' : 'None yet')}
-        ${tile('Approved', tot.appr, tot.sub ? `of ${tot.sub} submitted` : 'Nothing submitted yet')}
-        ${tile('Earned', esc(money(tot.earned)), tot.paid ? 'From approved posts' : 'Pay is set per campaign')}
-      </section>` : ''}
-      ${fixes.length ? `<section class="chg" aria-labelledby="chgH">
-        <h2 id="chgH">${icon('edit')}${fixes.length > 1 ? `The team asked for changes on ${fixes.length} uploads` : 'The team asked for changes'}</h2>
-        ${fixes.map(({ c, s }) => `<div class="chg-it">
-          <p class="chg-f"><b>${esc(s.name)}</b> · ${esc(c.name)}</p>
-          ${s.note ? `<p class="chg-n">${esc(s.note)}</p>` : ''}
-          ${canUpload(c) ? upBtn(c, s, 'Send a new version') : '<p class="chg-f">This campaign is not taking content right now. Talk to your BRXDGE manager.</p>'}
-        </div>`).join('')}
-      </section>` : ''}
-      ${next ? `<section class="nx" aria-label="Next up">
-        <p class="nx-k">Next up</p>
-        <h2 class="disp">${esc(next.brandName)}</h2>
-        <p class="nx-l">${esc(next.name)}${due(next)[0] ? ` · ${esc(due(next)[0])}` : ''}</p>
-        <div class="nx-a"><button class="btn" type="button" data-read="${next.id}">Read the brief</button>${canUpload(next) ? `<button class="btn line" type="button" data-up="${next.id}">${icon('up')}Submit content</button>` : ''}${mine.length > 1 ? `<button class="nx-all" type="button" data-all>All your campaigns (${mine.length})</button>` : ''}</div>
-      </section>` : ''}
-      ${left && right ? `<div class="grid2"><div>${left}</div><div>${right}</div></div>` : `<div class="one">${left || right}</div>`}`;
+    const nextC = live.slice().sort(byDue)[0];
+    const submitable = live.some(canUpload);
+    let k = welcome ? 'Welcome to BRXDGE' : `Welcome back, ${first(a.name)}`, head, sub, cta = '', strip = '';
+    if (!approved) {
+      head = status === 'declined' ? 'Not a fit right now' : 'Your application is in review';
+      sub = status === 'declined' ? 'Thanks for applying. You are welcome to apply again as your channels grow.' : 'The BRXDGE team looks at your channels and content. We email you as soon as there is news.';
+      cta = '<a class="bh-cta" href="#profile">Check your details' + icon('go') + '</a>';
+    } else if (fixes.length) {
+      head = `${fixes.length} ${fixes.length === 1 ? 'upload needs' : 'uploads need'} changes`;
+      sub = 'The team left notes on what to fix. Send a new version and they will look again.';
+      const f = fixes[0];
+      cta = canUpload(f.c) ? `<button class="bh-cta" type="button" data-up="${f.c.id}" data-replaces="${esc(f.s.id)}">Send a new version${icon('go')}</button>` : '';
+      strip = `<div class="bh-strip" role="list" aria-label="Needs changes">${fixes.slice(0, 8).map(({ c, s }) => `<div role="listitem"><button type="button" class="vt" ${canUpload(c) ? `data-up="${c.id}" data-replaces="${esc(s.id)}"` : 'disabled'}>${frame(s)}<b>${esc(s.name)}</b><small>${esc(s.note || c.name)}</small></button></div>`).join('')}</div>`;
+    } else if (live.length) {
+      head = live.length === 1 ? 'One live campaign' : `${live.length} live campaigns`;
+      sub = nextC ? `<b>${esc(nextC.name)}</b> for ${esc(nextC.brandName)}${shortDue(nextC) ? ` · ${esc(shortDue(nextC))}` : ''}. Send your content when it is ready.` : 'Send your content when it is ready.';
+      cta = submitable ? `<button class="bh-cta" type="button" data-up="">Submit content${icon('up')}</button>` : '';
+      strip = `<div class="bh-strip" role="list" aria-label="Your live campaigns">${live.slice(0, 8).map((c) => `<div role="listitem"><a class="vt" href="#campaign/${c.id}"><span class="vt-frame" style="--h:${hueOf(c.id)}"><span class="vt-play t">${esc(initials(c.brandName))}</span><span class="vt-tag">${esc(shortDue(c) || 'Live')}</span></span><b>${esc(c.name)}</b><small>${esc(c.brandName)}</small></a></div>`).join('')}</div>`;
+    } else {
+      head = 'No live campaigns right now';
+      sub = open.length ? `${plural(open.length, 'campaign')} ${open.length === 1 ? 'is' : 'are'} open to join.` : 'New campaigns show up here as soon as the team puts you on one.';
+      cta = open.length ? `<a class="bh-cta" href="#campaigns">See open campaigns${icon('go')}</a>` : '';
+    }
+    const hero = `<section class="bh bx-in" aria-labelledby="bhH"><span class="bh-glow" aria-hidden="true"></span>
+      <div class="bh-row"><div class="bh-tx"><p class="bh-k">${esc(k)}</p><h1 class="disp bh-h" id="bhH" tabindex="-1">${esc(head)}</h1><p class="bh-p">${sub}</p>${approved ? '' : `<span class="badge ${esc(status)}">${esc(BADGE[status] || status)}</span>`}</div>${cta}</div>${strip}</section>`;
+    if (!approved) {
+      const steps = [
+        ['Account created', fmtDate(a.createdAt), 'done'],
+        ['Under review', status === 'pending' ? 'The BRXDGE team looks at your channels and content.' : 'Reviewed', status === 'pending' ? 'now' : 'done'],
+        [status === 'declined' ? 'Not a fit right now' : 'Approved', status === 'declined' ? 'You are welcome to apply again as your channels grow.' : 'We email you as soon as it happens.', status === 'pending' ? '' : 'done'],
+      ];
+      return `${hero}<div class="grid2 bgrid"><section class="card bx-in" style="--d:2"><h2>Application</h2><p class="sub">Where things stand.</p>
+        <ol class="steps">${steps.map(([t, s2, c], i) => `<li class="${c}"><span class="dot">${c === 'done' ? '✓' : i + 1}</span><span><b>${t}</b><small>${esc(s2)}</small></span></li>`).join('')}</ol></section>
+        <section class="card bx-in" style="--d:3"><h2>Your details</h2><p class="sub">The team reviews the channels in your details. Make sure they are right.</p><p class="more"><a class="btn ghost sm" href="#profile">Check your details</a></p></section></div>`;
+    }
+    const stat = (href, label, n, note, cash) => `<a class="stat bst" href="${href}"><span>${label}</span><b class="disp" data-count="${n}"${cash ? ' data-money' : ''}>${cash ? esc(money(n)) : n}</b><small>${note}</small></a>`;
+    const prog = live.slice().sort(byDue).slice(0, 4);
+    const progress = `<section class="card bp bx-in" style="--d:3"><div class="bp-hd"><h2>Campaign progress</h2><a href="#campaigns">All campaigns${icon('go')}</a></div>
+      ${prog.length ? prog.map((c) => {
+        const subs = subsOf(c), rev = subs.filter((s) => s.state === 'submitted').length, fix = subs.filter((s) => s.state === 'changes').length;
+        return `<a class="bpi" href="#campaign/${c.id}"><span class="bpi-hd"><b>${esc(c.name)}</b>${due(c)[0] ? `<small class="${due(c)[1]}">${esc(due(c)[0])}</small>` : ''}</span>
+          <span class="bsegs">${tSeg('Submitted', c.submitted, c.submitted, 'k1')}${tSeg('In review', rev, c.submitted, 'k3')}${tSeg('Changes asked', fix, c.submitted, 'k5')}${tSeg('Approved', c.approved, c.submitted, 'k4')}</span>
+          ${c.pay ? `<small class="bpi-pay">${esc(money(c.earned))} earned · ${esc(money(c.pay))} per approved post</small>` : ''}</a>`;
+      }).join('') : '<p class="empty">Your live campaigns show up here with how each one is going.</p>'}</section>`;
+    const ev = talentEvents(a).slice(0, 5);
+    const recent = `<section class="card ra bx-in" style="--d:4"><div class="bp-hd"><h2>Recent activity</h2><a href="#activity">View all${icon('go')}</a></div>
+      <ol class="evs sm">${ev.map(evItem).join('')}</ol></section>`;
+    const openSec = open.length ? `<h2 class="cp-sec">Open to join <span>${open.length}</span></h2><div class="bcs">${open.slice(0, 3).map((c) => tCard(c, true)).join('')}</div>${open.length > 3 ? '<p class="more" style="margin-top:14px"><a class="btn ghost sm" href="#campaigns">See all open campaigns</a></p>' : ''}` : '';
+    return `${hero}
+      <section class="stats bx-in" style="--d:2" aria-label="Your numbers">
+        ${stat('#campaigns', 'Live campaigns', live.length, `${plural(mine.length, 'campaign')} in total`)}
+        ${stat('#submissions', 'Submitted', tot.sub, tot.sub === 1 ? 'piece of content' : 'pieces of content')}
+        ${stat('#submissions', 'Approved', tot.appr, tot.sub ? `${Math.round(tot.appr / tot.sub * 100)}% of what you sent` : 'Nothing sent yet')}
+        ${stat('#summary', 'Earned', tot.earned, tot.paid ? 'From approved posts' : 'Pay is set per campaign', true)}
+      </section>
+      <div class="grid2 bgrid">${progress}${recent}</div>
+      ${openSec}
+      <div style="margin-top:28px">${kitCard(a)}</div>`;
   }
+
+  // ----- Campaigns: cards with filters; a card opens the campaign -----
+  function campFilters(a) {
+    const { mine, open } = work(a);
+    const n = { all: mine.length + open.length, live: mine.filter((c) => LIVE.includes(c.status)).length, open: open.length, done: mine.filter((c) => c.status === 'completed').length };
+    const tabs = [['all', 'All', n.all], ['live', 'Live', n.live]];
+    if (n.open) tabs.push(['open', 'Open to join', n.open]);
+    tabs.push(['done', 'Completed', n.done]);
+    return chips('tf', tabs, tFilter);
+  }
+  function campGrid(a) {
+    const { mine, open } = work(a), q = cSearch.trim().toLowerCase();
+    const items = [...mine.map((c) => ({ c, o: false })), ...open.map((c) => ({ c, o: true }))]
+      .filter(({ c, o }) => (tFilter === 'all' || (tFilter === 'open' ? o : tFilter === 'live' ? !o && LIVE.includes(c.status) : !o && c.status === 'completed')) && (!q || `${c.name} ${c.brandName} ${c.platforms.join(' ')}`.toLowerCase().includes(q)));
+    return items.length ? items.map(({ c, o }) => tCard(c, o)).join('')
+      : `<p class="empty bc-none">${q ? 'No campaign matches that search.' : tFilter === 'open' ? 'No campaigns are open to join right now.' : 'Nothing here yet. When the team puts you on a campaign, it shows up here.'}</p>`;
+  }
+  function campaignsView(a) {
+    const n = work(a).mine.length + work(a).open.length;
+    return `${pageHead('Campaigns', 'Open a campaign to read its brief and send your content.')}
+      ${n ? `<div class="bc-tools" id="tcTools">${campFilters(a)}${n > 5 ? searchBox('tcFind', cSearch, 'Search campaigns') : ''}</div><div class="bcs" id="tcs">${campGrid(a)}</div>`
+        : `<section class="card"><h2>No campaigns yet</h2><p class="sub">${a.status === 'approved' ? 'When the team puts you on a campaign, or one opens for everyone, it shows up here.' : 'Campaigns show up here once your account is approved.'}</p></section>`}`;
+  }
+  function campaignView(a, id) {
+    const { mine, open } = work(a);
+    const c = mine.find((x) => x.id === id), o = !c && open.find((x) => x.id === id);
+    if (!c && !o) return null;
+    return `<a class="cback" href="#campaigns">${icon('back')}All campaigns</a><section class="card one-camp">${c ? talentCamp(c) : openCamp(o)}</section>`;
+  }
+
+  // ----- Submissions: everything they sent, with what the team said -----
+  function subCard(c, s) {
+    const [cls, label] = SUB_PILL[s.state] || ['soft', s.state];
+    const href = s.kind === 'link' && /^https?:\/\//i.test(s.link || '') ? s.link : '';
+    return `<div class="vc ${cls}" id="up-${esc(s.id)}">${frame(s)}
+      <span class="vc-b"><b>${esc(s.name)}</b><small>${esc(c.name)}</small><small>Sent ${esc(when(s.at))}</small>${s.state === 'changes' && s.note ? `<span class="vc-n">${esc(s.note)}</span>` : ''}</span>
+      <span class="bc-pill ${cls}">${esc(label)}</span>
+      <span class="vc-a">${href ? `<a class="btn ghost sm" href="${esc(href)}" target="_blank" rel="noopener">Open post</a>` : ''}${s.state === 'changes' && canUpload(c) ? upBtn(c, s, 'Send a new version') : ''}</span></div>`;
+  }
+  function subFilterNow(a) { return sFilter || (fixesOf(a).length ? 'changes' : 'all'); }
+  function subItems(a) {
+    const q = sSearch.trim().toLowerCase(), f = subFilterNow(a);
+    return allSubs(a).filter(({ c, s }) => (f === 'all' || s.state === (f === 'review' ? 'submitted' : f)) && (!q || `${s.name} ${c.name}`.toLowerCase().includes(q)));
+  }
+  function subGrid(a) {
+    const items = subItems(a);
+    return items.length ? items.map(({ c, s }) => subCard(c, s)).join('')
+      : `<p class="empty bc-none">${sSearch ? 'Nothing matches that search.' : 'Nothing here yet. Content you send shows up here with what the team said.'}</p>`;
+  }
+  function submissionsView(a) {
+    const all = allSubs(a), n = (st) => all.filter(({ s }) => s.state === st).length, f = subFilterNow(a);
+    const tabs = [['changes', 'Changes asked', n('changes')], ['review', 'In review', n('submitted')], ['approved', 'Approved', n('approved')], ['all', 'All', all.length]];
+    return `${pageHead('Submissions', 'Everything you sent, and what the BRXDGE team said.')}
+      <div class="bc-tools" id="tsTools">${chips('tsf', tabs, f)}${searchBox('tsFind', sSearch, 'Search submissions')}${work(a).mine.some(canUpload) ? `<button class="btn sm" type="button" data-up="">${icon('up')}Submit content</button>` : ''}</div>
+      <div class="vgrid" id="tsGrid">${subGrid(a)}</div>`;
+  }
+
   function wireOverview() {
     // "Read the brief": open that campaign's brief and take them to it
     main.querySelectorAll('[data-read]').forEach((btn) => btn.addEventListener('click', () => {
@@ -739,38 +816,77 @@
       </div>`;
   }
 
-  // ----- Phones: a tab bar at the bottom (hidden on wider screens) -----
-  function tabBar(v) {
-    let nav = $('#tabs');
+  // the top navigation on wide screens, and the tab bar on phones
+  function talentNav(v) {
+    const fixN = fixesOf(T).length, canSend = work(T).mine.some(canUpload);
+    const bar = $('.bar .in');
+    let nav = $('#topnav');
     if (!nav) {
       nav = document.createElement('nav');
-      nav.id = 'tabs'; nav.className = 'tabs'; nav.setAttribute('aria-label', 'Your account');
-      document.body.appendChild(nav);
-      document.body.classList.add('has-tabs');
-      nav.addEventListener('click', (e) => {
-        if (e.target.closest('[data-up-any]')) { openUpload(null, null); return; }
-        const a = e.target.closest('a[href^="#"]');
-        // the page they're already on: no hash change, so take them to its top
-        if (a && (a.hash === location.hash || (!viewOf() && a.dataset.view === ''))) { e.preventDefault(); pageTop(); }
-      });
+      nav.id = 'topnav'; nav.className = 'topnav'; nav.setAttribute('aria-label', 'Sections');
+      bar.insertBefore(nav, $('#who'));
     }
-    const tab = (href, view, ic, label) => `<a href="${href}" data-view="${view}"${view === v ? ' aria-current="page"' : ''}>${icon(ic)}<span>${label}</span></a>`;
-    const up = work(T).mine.some(canUpload) ? `<button class="tab-up" type="button" data-up-any>${icon('up')}<span>Submit</span></button>` : '';
-    nav.innerHTML = `${tab('#overview', '', 'home', 'Home')}${tab('#summary', 'summary', 'chart', 'Summary')}${up}${tab('#activity', 'activity', 'pulse', 'Activity')}${tab('#profile', 'profile', 'user', 'Profile')}`;
+    const item = (href, view, label, badge) => `<a href="${href}" data-view="${view}"${view === v ? ' aria-current="page"' : ''}>${label}${badge ? `<i class="nb" aria-label="${badge} need changes">${badge}</i>` : ''}</a>`;
+    nav.innerHTML = `${item('#overview', '', 'Overview')}${item('#campaigns', 'campaigns', 'Campaigns')}${item('#submissions', 'submissions', 'Submissions', fixN)}`;
+    let cta = $('#hdCta');
+    if (!cta) { cta = document.createElement('button'); cta.id = 'hdCta'; cta.type = 'button'; cta.className = 'hd-cta'; cta.addEventListener('click', () => openUpload(null, null)); bar.insertBefore(cta, $('#who')); }
+    cta.hidden = !canSend; cta.innerHTML = `${icon('up')}<span>Submit content</span>`;
+    let tabs = $('#tabs');
+    if (!tabs) {
+      tabs = document.createElement('nav');
+      tabs.id = 'tabs'; tabs.className = 'tabs'; tabs.setAttribute('aria-label', 'Your account');
+      document.body.appendChild(tabs);
+      document.body.classList.add('has-tabs');
+    }
+    const tab = (href, view, ic, label, badge) => `<a href="${href}" data-view="${view}"${view === v ? ' aria-current="page"' : ''}>${icon(ic)}<span>${label}</span>${badge ? `<i class="tb" aria-label="${badge} need changes">${badge}</i>` : ''}</a>`;
+    const mid = canSend ? `<button class="tab-up" type="button" data-up-any>${icon('up')}<span>Submit</span></button>` : '';
+    tabs.innerHTML = `${tab('#overview', '', 'home', 'Home')}${tab('#campaigns', 'campaigns', 'flag', 'Campaigns')}${mid}${tab('#submissions', 'submissions', 'pulse', 'Submissions', fixN)}${tab('#profile', 'profile', 'user', 'Profile')}`;
+    [nav, tabs].forEach((el) => {
+      el.onclick = (e) => {
+        if (e.target.closest('[data-up-any]')) { openUpload(null, null); return; }
+        const x = e.target.closest('a[href^="#"]');
+        if (x && (x.hash === location.hash || (!location.hash && x.dataset.view === ''))) { e.preventDefault(); pageTop(); }
+      };
+    });
   }
 
   function showTalent(opts = {}) {
-    const v = viewOf();
-    markView(v);
-    tabBar(v);
-    document.title = `${v ? PAGES[v] : 'Your account'} | BRXDGE`;
-    main.innerHTML = v === 'profile' ? profileView(T) : v === 'activity' ? activityView(T) : v === 'summary' ? summaryView(T) : overviewView(T);
-    if (v === 'profile') wireProfile();
-    else if (!v) wireOverview();
-    if (!v && welcome) { welcome = false; history.replaceState(null, '', '/account'); }
+    const { v, id } = talentRoute();
+    const detail = v === 'campaign' ? campaignView(T, id) : null;
+    const page = v === 'campaign' && !detail ? '' : v;
+    const navV = page === 'campaign' ? 'campaigns' : page;
+    markView(navV);
+    talentNav(navV);
+    const named = page === 'campaign' ? [...work(T).mine, ...work(T).open].find((x) => x.id === id) : null;
+    document.title = `${named ? named.name : page ? TLABEL[page] : 'Your account'} | BRXDGE`;
+    const views = { campaigns: campaignsView, submissions: submissionsView, summary: summaryView, activity: activityView, profile: profileView };
+    main.innerHTML = page === 'campaign' ? detail : (views[page] || overviewView)(T);
+    const play = !!(opts.moved || opts.first);
+    main.classList.toggle('enter', play);
+    animateIn(main, play);
+    if (page === 'profile') wireProfile();
+    else wireTalent(T);
+    if (!page && welcome) { welcome = false; history.replaceState(null, '', '/account'); }
     if (opts.moved) pageTop();
     if (opts.focusId) { const el = document.getElementById(`tc-${opts.focusId}`); if (el) { el.scrollIntoView({ block: 'center' }); el.focus({ preventScroll: true }); } }
     if (opts.focusSel) { const el = main.querySelector(opts.focusSel); if (el) el.focus(); }
+  }
+  // filters and search re-draw only the cards
+  function wireTalent(a) {
+    wireOverview();
+    const hook = (toolsId, attr, setter, draw, inputId, inputSetter) => {
+      const tools = main.querySelector(toolsId); if (!tools) return;
+      tools.addEventListener('click', (e) => {
+        const f = e.target.closest(`[data-${attr}]`); if (!f) return;
+        setter(f.dataset[attr]);
+        tools.querySelectorAll(`[data-${attr}]`).forEach((x) => x.setAttribute('aria-pressed', String(x === f)));
+        draw();
+      });
+      const find = main.querySelector(inputId);
+      if (find) find.addEventListener('input', () => { inputSetter(find.value); draw(); });
+    };
+    hook('#tcTools', 'tf', (k) => { tFilter = k; }, () => { main.querySelector('#tcs').innerHTML = campGrid(a); }, '#tcFind', (v) => { cSearch = v; });
+    hook('#tsTools', 'tsf', (k) => { sFilter = k; }, () => { main.querySelector('#tsGrid').innerHTML = subGrid(a); }, '#tsFind', (v) => { sSearch = v; });
   }
   function startTalent(a) {
     T = a;
@@ -778,11 +894,11 @@
     // buttons on any talent page: send content, ask for a media kit
     main.addEventListener('click', (e) => {
       const up = e.target.closest('[data-up]');
-      if (up) { openUpload(up.dataset.up, up.dataset.replaces || null); return; }
+      if (up && !up.disabled) { openUpload(up.dataset.up, up.dataset.replaces || null); return; }
       const kit = e.target.closest('[data-kit]');
       if (kit && !kit.disabled) requestKit(kit);
     });
-    showTalent();
+    showTalent({ first: true });
     window.addEventListener('hashchange', () => showTalent({ moved: true }));
   }
 
@@ -913,11 +1029,12 @@
   const calm = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   function animateIn(root, play) {
     root.querySelectorAll('[data-count]').forEach((el) => {
-      const n = Number(el.dataset.count);
-      if (!play || calm() || n < 2) { el.textContent = n; return; }
+      const n = Number(el.dataset.count), cash = el.dataset.money !== undefined;
+      const show = (v) => (cash ? money(v) : String(Math.round(v)));
+      if (!play || calm() || n < 2) { el.textContent = show(n); return; }
       const t0 = performance.now();
-      el.textContent = '0';
-      const step = (t) => { const k = Math.min(1, (t - t0) / 700); el.textContent = Math.round(n * (1 - Math.pow(1 - k, 3))); if (k < 1) requestAnimationFrame(step); };
+      el.textContent = show(0);
+      const step = (t) => { const k = Math.min(1, (t - t0) / 700); el.textContent = show(k < 1 ? n * (1 - Math.pow(1 - k, 3)) : n); if (k < 1) requestAnimationFrame(step); };
       requestAnimationFrame(step);
     });
     root.querySelectorAll('[data-w]').forEach((el) => {
