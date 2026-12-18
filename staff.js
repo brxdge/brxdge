@@ -1196,9 +1196,31 @@
   const ROLE_NAME = { staff: 'BRXDGE', brand: 'Brand', talent: 'Creator' };
   const TM_KIND = { changes: ['asked for changes', 'a'], approved: ['approved it', 'g'], version: ['sent a new version', 'n'] };
   const tmItem = (m) => { const k = TM_KIND[m.kind]; return `<li class="tm ${esc(m.role)}${k ? ` k-${k[1]}` : ''}">${av(m.by, '', 's')}<div><b>${esc(m.by)}</b><span class="tm-r ${esc(m.role)}">${esc(ROLE_NAME[m.role] || '')}</span><small>${esc(ago(m.at))}</small>${k ? `<p class="tm-k">${k[0]}</p>` : ''}${m.text ? `<p class="tm-t">${esc(m.text)}</p>` : ''}</div></li>`; };
-  const threadHtml = (list, who, cl) => `<h3 class="rvh2">Conversation <small>${cl ? `Visible to BRXDGE, the brand and ${esc(firstName(who.name) || 'the creator')}` : `Visible to BRXDGE and ${esc(firstName(who.name) || 'the creator')}. The brand sees it once you send them this`}</small></h3>
+  const threadHtml = (list, who, cl) => `<h3 class="rvh2">Conversation <small>${cl ? `Visible to BRXDGE and ${esc(firstName(who.name) || 'the creator')}. The brand only sees what is written after you sent it to them` : `Visible to BRXDGE and ${esc(firstName(who.name) || 'the creator')}. The brand won’t see any of this when you send it to them, only what is written after`}</small></h3>
     <ol class="tms" id="thList">${list.length ? list.map(tmItem).join('') : '<li class="tm-none">No messages yet. Brand changes and replies show up here.</li>'}</ol>
     <div class="rvnew"><textarea id="thCm" rows="2" maxlength="1000" placeholder="Write to ${esc(firstName(who.name) || 'the creator')}${cl ? ' and the brand' : ''}…" aria-label="Write a message"></textarea><button class="btn sm" type="button" data-act="th-send">Send</button></div>`;
+  // redraws the conversation and the count on its tab (and follows new messages if you were at the bottom)
+  function thDraw(x, list, follow) {
+    x.thread = list;
+    const ol = $('#thList');
+    if (!ol) return;
+    const stick = follow || ol.scrollHeight - ol.scrollTop - ol.clientHeight < 80;
+    ol.innerHTML = list.length ? list.map(tmItem).join('') : '<li class="tm-none">No messages yet. Brand changes and replies show up here.</li>';
+    if (stick) ol.scrollTop = ol.scrollHeight;
+    const b = document.querySelector('.rvtabs [data-k=talk]');
+    if (b) { const em = b.querySelector('em'); if (em) em.textContent = list.length; else b.insertAdjacentHTML('beforeend', `<em>${list.length}</em>`); }
+  }
+  // while a review is open, check for replies every few seconds
+  setInterval(async () => {
+    if (document.hidden || !ui.drawer || ui.drawer.type !== 'review') return;
+    const { c, s: x } = rvCur();
+    if (!x) return;
+    try {
+      const r = await api(`/api/staff/campaigns/${c.id}/submissions/${encodeURIComponent(x.id)}/messages`);
+      const l = x.thread || [];
+      if (r.thread.length !== l.length || (r.thread.length && l.length && r.thread[r.thread.length - 1].id !== l[l.length - 1].id)) thDraw(x, r.thread);
+    } catch (e) { /* try again next time */ }
+  }, 4000);
   function reviewDrawer(cid, sid) {
     const c = D.campaigns.find((x) => x.id === cid);
     const x = c && (c.submissions || []).find((y) => y.id === sid);
@@ -1263,7 +1285,7 @@
         ? `<div class="clbox ${ccol[2]}"><div class="clhd"><h3>${esc(ccol[1])}</h3><button class="btn sm" type="button" data-act="client-open" data-id="${c.id}" data-s="${esc(x.id)}">Open in Client approvals</button></div><p class="clsub">Sent to ${esc(brandWho(c))} ${esc(ago(cl.sentAt))}</p></div>`
         : `<div class="clbox"><h3>Ready for the brand</h3><p class="clsub">Send it to ${esc(brandWho(c))} to approve or ask for changes. Brand logins on this campaign get an email.</p><div class="clact"><button class="btn dk" type="button" data-act="cl-send">${ico('ar')}Send to client</button></div></div>`) : '';
       review = `${banner}${stage2}
-          <div class="rvh"><h3>Internal review checklist</h3><span id="rvProg">${done}/${checks.length} complete</span></div>
+          <div class="rvh"><h3>Internal review checklist</h3><span class="rvhr"><span id="rvProg">${done}/${checks.length} complete</span>${checks.length ? `<button class="btn sm" type="button" id="rvAll" data-act="rv-all">${all ? 'Clear all' : 'Select all'}</button>` : ''}</span></div>
           <ul class="rvck">${checks.map((t, i) => `<li><label><input type="checkbox" data-i="${i}" ${r.checked.includes(t) ? 'checked' : ''}><span>${esc(t)}</span></label></li>`).join('')}</ul>
           <div class="fl"><textarea id="rvNote" rows="3" maxlength="1000" placeholder="Notes for the creator (sent with revision requests)…" aria-label="Notes for the creator">${x.state === 'changes' ? esc(x.note || '') : ''}</textarea></div>
           <div class="rvact">
@@ -1333,6 +1355,8 @@
     $('#rvProg').textContent = `${done}/${checks.length} complete`;
     const ok = $('#rvOk');
     if (ok) ok.disabled = done !== checks.length;
+    const all = $('#rvAll');
+    if (all) all.textContent = done === checks.length ? 'Clear all' : 'Select all';
     const hint = $('#rvHint');
     if (hint && x.state !== 'approved') hint.textContent = done === checks.length ? 'Everything is checked. Ready to approve.' : 'Complete the checklist to approve.';
     const chip = $('#rvChip');
@@ -1385,6 +1409,13 @@
       return clientAct(t, { action: 'changes', note }, 'Recorded. The creator has the note now and can reply or send a new version.');
     },
     'cl-forward'(t) { return clientAct(t, { action: 'forward' }, 'Forwarded. They can send a new version.'); },
+    // ticks every item (or clears them all when they are all ticked), saved like a single tick
+    'rv-all'() {
+      const boxes = [...document.querySelectorAll('.rvck input')];
+      const on = boxes.some((i) => !i.checked);
+      boxes.forEach((i) => { i.checked = on; });
+      rvTick();
+    },
     'rv-tab'(t) {
       ui.drawer.tab = t.dataset.k;
       document.querySelectorAll('.rvtabs button').forEach((b) => { const on = b === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
@@ -1404,12 +1435,8 @@
       if (!x || !text) { box.focus(); return; }
       await busy(t, async () => {
         const r = await api(`/api/staff/campaigns/${c.id}/submissions/${encodeURIComponent(x.id)}/messages`, { method: 'POST', body: { text } });
-        x.thread = r.thread;
-        $('#thList').innerHTML = r.thread.map(tmItem).join('');
-        const tab = document.querySelector('.rvtabs [data-k=talk] em');
-        if (tab) tab.textContent = r.thread.length; else { const b = document.querySelector('.rvtabs [data-k=talk]'); if (b) b.insertAdjacentHTML('beforeend', `<em>${r.thread.length}</em>`); }
+        thDraw(x, r.thread, true);
         box.value = '';
-        $('#thList').scrollTop = $('#thList').scrollHeight;
       });
     },
     async 'rv-comment'(t) {

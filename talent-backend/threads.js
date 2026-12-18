@@ -39,9 +39,11 @@ function add(s, { role, by, text, kind, at }) {
 // The thread as one side of the conversation sees it. Nobody outside the
 // team sees staff usernames, and a creator sees the brand by name only.
 //   viewer: 'staff' | 'brand' | 'talent'
+//   ctx.since: for the brand, only messages from that time on (when the
+//   submission was sent to them), so they never see the earlier chat.
 function view(s, viewer, ctx) {
   ctx = ctx || {};
-  return listOf(s).map((m) => {
+  return listOf(s).filter((m) => viewer !== 'brand' || !ctx.since || m.at >= ctx.since).map((m) => {
     let by = m.by;
     if (viewer !== 'staff' && m.role === 'staff') by = 'BRXDGE team';
     else if (viewer === 'talent' && m.role === 'brand') by = ctx.brandName || 'The brand';
