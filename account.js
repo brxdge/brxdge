@@ -89,6 +89,8 @@
     kit: '<rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="12" cy="10" r="3"/><path d="M8 17c.8-1.6 2.2-2.4 4-2.4s3.2.8 4 2.4"/>',
     edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m14 6 4 4"/>',
     go: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+    play: '<path d="M8 5.5v13l11-6.5z" fill="currentColor" stroke="none"/>',
+    ok2: '<circle cx="12" cy="12" r="8.5"/><path d="m8.5 12.3 2.4 2.4 4.6-4.9"/>',
     search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/>',
   };
   const icon = (k) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>`;
@@ -868,16 +870,29 @@
     location.assign(`/${encodeURIComponent(r.slug)}-report`);
   }
 
-  // ----- the brand's account: four pages, like the creator's -----
+  // ----- the brand's account -----
+  // Overview (hero, numbers, campaign progress, recent activity), Review
+  // content (everything the team sent, with filters), Campaigns (cards and
+  // one campaign), Approved deliverables. Summary, Activity and Profile
+  // open from the avatar menu.
   const BRAND_MENU = [
     { label: 'Overview', icon: 'home', href: '#overview', view: '' },
+    { label: 'Review content', icon: 'check', href: '#review', view: 'review' },
+    { label: 'Campaigns', icon: 'flag', href: '#campaigns', view: 'campaigns' },
+    { label: 'Approved deliverables', icon: 'ok2', href: '#approved', view: 'approved' },
     { label: 'Summary', icon: 'chart', href: '#summary', view: 'summary' },
     { label: 'Activity', icon: 'pulse', href: '#activity', view: 'activity' },
     { label: 'Profile', icon: 'user', href: '#profile', view: 'profile' },
   ];
+  const BPAGES = ['review', 'campaigns', 'approved', 'summary', 'activity', 'profile'];
   let B = null; // the signed-in brand, as /api/brand/me returned it
   let jumpTo = '';
-  const waitingContent = (a) => a.campaigns.flatMap((c) => (c.content || []).filter((x) => x.status === 'awaiting').map((x) => ({ c, x })));
+  const brandRoute = () => {
+    const h = location.hash.slice(1), m = /^campaign\/(\d+)$/.exec(h);
+    return m ? { v: 'campaign', id: Number(m[1]) } : { v: BPAGES.includes(h) ? h : '', id: 0 };
+  };
+  const allContent = (a) => a.campaigns.flatMap((c) => (c.content || []).map((x) => ({ c, x })));
+  const waitingContent = (a) => allContent(a).filter(({ x }) => x.status === 'awaiting');
   const waitingCount = (a) => a.campaigns.filter(needsReview).length + waitingContent(a).length;
   function jump(id) {
     const el = document.getElementById(id);
@@ -892,8 +907,46 @@
   const waitOf = (c) => (needsReview(c) ? 1 : 0) + (c.content || []).filter((x) => x.status === 'awaiting').length;
   const stateOf = (c) => (waitOf(c) ? 'waiting' : (lastReview(c) || {}).state === 'changes' && c.status !== 'completed' ? 'changes' : 'approved');
   const STATE_LB = { waiting: 'Waiting for you', changes: 'Changes asked', approved: 'Approved' };
-  let bFilter = 'all', bSearch = '';
-  const brandRoute = () => { const m = /^campaign\/(\d+)$/.exec(location.hash.slice(1)); return m ? { v: 'campaign', id: Number(m[1]) } : { v: viewOf(), id: 0 }; };
+  let bFilter = 'all', bSearch = '', rFilter = '', rSearch = '', aSearch = '', aCamp = 'all';
+
+  // numbers that count up the first time a page shows (not on every redraw)
+  const calm = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function animateIn(root, play) {
+    root.querySelectorAll('[data-count]').forEach((el) => {
+      const n = Number(el.dataset.count);
+      if (!play || calm() || n < 2) { el.textContent = n; return; }
+      const t0 = performance.now();
+      el.textContent = '0';
+      const step = (t) => { const k = Math.min(1, (t - t0) / 700); el.textContent = Math.round(n * (1 - Math.pow(1 - k, 3))); if (k < 1) requestAnimationFrame(step); };
+      requestAnimationFrame(step);
+    });
+    root.querySelectorAll('[data-w]').forEach((el) => {
+      if (!play || calm()) { el.style.width = el.dataset.w; return; }
+      requestAnimationFrame(() => requestAnimationFrame(() => { el.style.width = el.dataset.w; }));
+    });
+  }
+
+  // a stand-in picture for a piece of content: a colour from its id, a play
+  // button for files, a link mark for posts, and what kind of file it is
+  const hueOf = (id) => [...String(id)].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 360, 7);
+  function kindOf(x) {
+    if (x.kind === 'link') { let host = 'Link'; try { host = new URL(x.link).hostname.replace(/^www\./, ''); } catch (e) { /* keep "Link" */ } return host; }
+    const ext = (String(x.name).match(/\.([A-Za-z0-9]{2,5})$/) || [, ''])[1].toUpperCase();
+    return [ext, x.size ? fmtSize(x.size) : ''].filter(Boolean).join(' · ') || 'File';
+  }
+  const frame = (x) => `<span class="vt-frame" style="--h:${hueOf(x.id)}"><span class="vt-play">${icon(x.kind === 'link' ? 'link' : 'play')}</span><span class="vt-tag">${esc(kindOf(x))}</span></span>`;
+  function vTile(c, x) {
+    return `<button type="button" class="vt" data-cview="${c.id}" data-s="${esc(x.id)}">${frame(x)}<b>${esc(x.name)}</b><small>${esc(`${x.by || 'A creator'} · ${c.name}`)}</small></button>`;
+  }
+  function vCard(c, x) {
+    const st = x.status === 'awaiting' ? 'waiting' : x.status;
+    const line = x.status === 'awaiting' ? `Sent ${when(x.sentAt)}`
+      : x.status === 'approved' ? `Approved ${when(x.decidedAt)}${x.mine ? '' : ` by ${x.decidedBy || 'the team'}`}`
+      : `Changes asked ${when(x.decidedAt)}`;
+    return `<button type="button" class="vc ${st}" data-cview="${c.id}" data-s="${esc(x.id)}">${frame(x)}
+      <span class="vc-b"><b>${esc(x.name)}</b><small>${esc(`${x.by || 'A creator'} · ${c.name}`)}</small><small>${esc(line)}</small></span>
+      <span class="bc-pill ${st}">${esc(STATE_LB[st] || st)}</span></button>`;
+  }
 
   function bCard(c) {
     const st = stateOf(c), w = waitOf(c);
@@ -908,11 +961,12 @@
       <span class="bc-foot"><span class="bc-pill ${st}">${esc(STATE_LB[st])}${st === 'waiting' ? ` · ${w}` : ''}</span><span class="bc-go">Open${icon('go')}</span></span>
     </a>`;
   }
+  const chips = (key, tabs, cur) => `<div class="flt" role="group" aria-label="Show">${tabs.map(([k, l, n]) => `<button type="button" data-${key}="${k}" aria-pressed="${cur === k}">${l}<span>${n}</span></button>`).join('')}</div>`;
   function bFilters(camps) {
     const n = (k) => camps.filter((c) => k === 'all' || stateOf(c) === k).length;
-    const tabs = [['all', 'All'], ['waiting', 'Waiting for you'], ['approved', 'Approved']];
-    if (n('changes')) tabs.splice(2, 0, ['changes', 'Changes asked']);
-    return `<div class="flt" role="group" aria-label="Show campaigns">${tabs.map(([k, l]) => `<button type="button" data-flt="${k}" aria-pressed="${bFilter === k}">${l}<span>${n(k)}</span></button>`).join('')}</div>`;
+    const tabs = [['all', 'All', n('all')], ['waiting', 'Waiting for you', n('waiting')], ['approved', 'Approved', n('approved')]];
+    if (n('changes')) tabs.splice(2, 0, ['changes', 'Changes asked', n('changes')]);
+    return chips('flt', tabs, bFilter);
   }
   function bGrid(camps) {
     const q = bSearch.trim().toLowerCase();
@@ -922,51 +976,132 @@
     return shown.length ? shown.map(bCard).join('')
       : `<p class="empty bc-none">${q ? 'No campaign matches that search.' : bFilter === 'waiting' ? 'Nothing is waiting on you. You are all caught up.' : bFilter === 'approved' ? 'Nothing approved yet.' : 'No campaigns here.'}</p>`;
   }
+  const searchBox = (id, val, ph) => `<div class="bc-find">${icon('search')}<input id="${id}" type="search" placeholder="${ph}" aria-label="${ph}" value="${esc(val)}"></div>`;
+
+  // average time from "sent to you" to your answer
+  function turnaround(a) {
+    const ms = allContent(a).filter(({ x }) => x.decidedAt && x.sentAt && x.status !== 'awaiting').map(({ x }) => Date.parse(x.decidedAt) - Date.parse(x.sentAt)).filter((n) => n >= 0);
+    if (!ms.length) return ['—', 'Once you have answered something'];
+    const m = ms.reduce((x, y) => x + y, 0) / ms.length / 60000;
+    const t = m < 60 ? `${Math.max(1, Math.round(m))} min` : m < 1440 ? `${(m / 60).toFixed(1)} hrs` : `${(m / 1440).toFixed(1)} days`;
+    return [t, `Across ${plural(ms.length, 'answer')}`];
+  }
+  const sameMonth = (iso) => { const d = new Date(iso), n = new Date(); return !isNaN(d) && d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth(); };
 
   function brandHome(a) {
     const name = a.contactName || a.brandName;
     const plans = a.campaigns.filter(needsReview).sort(byDue);
     const cont = waitingContent(a);
-    const waiting = plans.length + cont.length;
     const live = a.campaigns.filter((c) => LIVE.includes(c.status));
-    const approvedN = a.campaigns.reduce((n, c) => n + (c.content || []).filter((x) => x.status === 'approved').length, 0);
-    const tagline = waiting ? `${plural(waiting, 'thing')} ${waiting === 1 ? 'is' : 'are'} waiting for you.`
-      : live.length ? `${a.brandName} has ${plural(live.length, 'live campaign')}. Nothing is waiting on you.`
-      : a.campaigns.length ? 'Nothing is waiting on you right now.' : 'Your BRXDGE manager shares each campaign here.';
-    const camps = a.campaigns;
+    const all = allContent(a);
+    const approvedMonth = all.filter(({ x }) => x.status === 'approved' && sameMonth(x.decidedAt)).length;
+    const [turn, turnNote] = turnaround(a);
+    const names = [...new Set(cont.map(({ c }) => c.name))];
+    const sub = cont.length ? `Content for <b>${esc(names[0])}</b>${names.length > 1 ? ` and ${plural(names.length - 1, 'other campaign')}` : ''} has passed BRXDGE’s internal check and is waiting for your approval.`
+      : plans.length ? `${plans.length === 1 ? 'A plan needs' : 'Plans need'} your yes or your changes before the creators start.` : 'Nothing is waiting on you. We will let you know when new content is ready.';
+    const head = cont.length ? `${cont.length} ${cont.length === 1 ? 'post' : 'posts'} ready for you` : plans.length ? `${plans.length} ${plans.length === 1 ? 'plan' : 'plans'} to approve` : 'You are all caught up';
+    const cta = cont.length ? `<button class="bh-cta" type="button" data-start>Start reviewing${icon('go')}</button>`
+      : plans.length ? `<button class="bh-cta" type="button" data-goplan="${plans[0].id}">Review the plan${icon('go')}</button>`
+      : `<a class="bh-cta" href="#approved">See approved work${icon('go')}</a>`;
+    const strip = cont.length ? `<div class="bh-strip" role="list" aria-label="Waiting for you">${cont.slice(0, 8).map(({ c, x }) => `<div role="listitem">${vTile(c, x)}</div>`).join('')}${cont.length > 8 ? `<a class="vt more" href="#review"><span class="vt-frame"><span class="vt-more">+${cont.length - 8}</span></span><b>See all</b></a>` : ''}</div>` : '';
+    const planRow = plans.length && cont.length ? `<div class="bh-plans"><span>Plans to approve</span>${plans.map((c) => `<button type="button" data-goplan="${c.id}">${esc(c.name)}${icon('go')}</button>`).join('')}</div>` : '';
+    const prog = a.campaigns.filter((c) => c.status !== 'completed').slice().sort(byDue).slice(0, 4);
+    const seg = (label, n, d, cls, fixed) => `<span class="bs ${cls}"><i class="bs-t"><i data-w="${fixed ? '100%' : d ? Math.min(100, Math.round(n / d * 100)) + '%' : '0%'}" style="width:0"></i></i><small>${label}</small><b>${n}${fixed ? '' : `<em>/${d || 0}</em>`}</b></span>`;
+    const progress = `<section class="card bp bx-in" style="--d:3"><div class="bp-hd"><h2>Campaign progress</h2><a href="#campaigns">All campaigns${icon('go')}</a></div>
+      ${prog.length ? prog.map((c) => {
+        const t = c.creators.reduce((x, y) => x + y.submitted, 0);
+        const sent = (c.content || []).length, ok = (c.content || []).filter((x) => x.status === 'approved').length;
+        const [dt, late] = due(c);
+        return `<a class="bpi" href="#campaign/${c.id}"><span class="bpi-hd"><b>${esc(c.name)}</b>${dt ? `<small class="${late}">${esc(dt)}</small>` : ''}</span>
+          <span class="bsegs">${seg('Creators', c.creators.length, 0, 'k1', true)}${seg('Submitted', t, c.deliverables, 'k2')}${seg('Sent to you', sent, c.deliverables, 'k3')}${seg('Approved', ok, c.deliverables, 'k4')}</span></a>`;
+      }).join('') : '<p class="empty">Your campaigns show up here once BRXDGE shares them.</p>'}
+    </section>`;
+    const ev = brandEvents(a).slice(0, 5);
+    const recent = `<section class="card ra bx-in" style="--d:4"><div class="bp-hd"><h2>Recent activity</h2><a href="#activity">View all${icon('go')}</a></div>
+      ${ev.length ? `<ol class="evs sm">${ev.map(evItem).join('')}</ol>` : '<p class="empty">Updates show up here as your campaigns move.</p>'}</section>`;
     const reports = a.reports.length ? `<h2 class="cp-sec">Reports <span>${a.reports.length}</span></h2><div class="reports">${a.reports.map((r) => `
         <article class="rep">
           <span class="logo">${r.brandLogo ? `<img src="${esc(r.brandLogo)}" alt="">` : esc(initials(r.brandName))}</span>
           <div><h3>${esc(r.title || r.brandName)}</h3><p class="meta">${r.creatorCount} creator${r.creatorCount === 1 ? '' : 's'} · ${r.postCount} post${r.postCount === 1 ? '' : 's'}${r.updatedAt ? ` · updated ${esc(fmtDate(r.updatedAt))}` : ''}</p></div>
           <button class="btn" data-open="${esc(r.id)}">Open report</button>
         </article>`).join('')}</div>` : '';
+    const st = (href, label, n, note) => `<a class="stat bst" href="${href}"><span>${label}</span><b class="disp" data-count="${n}">${n}</b><small>${note}</small></a>`;
     return `
-      <div class="top"><div class="hello">
-        <h1 class="disp" tabindex="-1">Welcome, ${esc(first(name))}</h1>
-        <p>${esc(tagline)}</p>
-      </div></div>
-      ${camps.length ? `<section class="stats s3" aria-label="Your numbers">
-        ${tile('Campaigns', camps.length, live.length ? `${live.length} live now` : 'None live right now')}
-        ${tile('Waiting', waiting, waiting ? 'for your answer' : 'You are all caught up')}
-        ${tile('Approved', approvedN, approvedN === 1 ? 'piece of content' : 'pieces of content')}
-      </section>` : ''}
-      ${waiting ? `<section class="chg wt" id="waiting" tabindex="-1" aria-labelledby="waitH">
-        <h2 id="waitH">${icon('check')}${plural(waiting, 'thing')} waiting for you</h2>
-        ${plans.map((c) => `<div class="chg-it"><p class="chg-f"><b>${esc(c.name)}</b> · the plan needs your yes or your changes</p><button class="btn sm" type="button" data-goplan="${c.id}">Review the plan</button></div>`).join('')}
-        ${cont.map(({ c, x }) => `<div class="chg-it"><p class="chg-f"><b>${esc(x.name)}</b> · from ${esc(x.by || 'a creator')} · ${esc(c.name)}</p><button class="btn sm" type="button" data-cview="${c.id}" data-s="${esc(x.id)}">Watch and review</button></div>`).join('')}
-      </section>` : ''}
-      ${camps.length ? `<h2 class="cp-sec" id="campsH">Your campaigns <span>${camps.length}</span></h2>
-        <div class="bc-tools" id="bcTools">${bFilters(camps)}${camps.length > 5 ? `<div class="bc-find">${icon('search')}<input id="bcFind" type="search" placeholder="Search campaigns" aria-label="Search campaigns" value="${esc(bSearch)}"></div>` : ''}</div>
-        <div class="bcs" id="bcs">${bGrid(camps)}</div>`
-        : `<section class="card" style="margin-top:28px"><h2>No campaigns yet</h2><p class="sub">Your BRXDGE manager shares each campaign here, so you can review the plan and follow it.</p></section>`}
+      <section class="bh bx-in" aria-labelledby="bhH"><span class="bh-glow" aria-hidden="true"></span>
+        <div class="bh-row"><div class="bh-tx">
+          <p class="bh-k">Welcome back, ${esc(first(name))}</p>
+          <h1 class="disp bh-h" id="bhH" tabindex="-1">${esc(head)}</h1>
+          <p class="bh-p">${sub}</p></div>${cta}</div>
+        ${strip}${planRow}
+      </section>
+      ${a.campaigns.length ? `<section class="stats bx-in" style="--d:2" aria-label="Your numbers">
+        ${st('#campaigns', 'Live campaigns', live.length, `${plural(a.campaigns.length, 'campaign')} in total`)}
+        ${st('#review', 'Awaiting your review', cont.length + plans.length, cont.length + plans.length ? 'Tap to review' : 'You are all caught up')}
+        ${st('#approved', 'Approved this month', approvedMonth, 'Pieces of content')}
+        <div class="stat"><span>Avg. turnaround</span><b class="disp">${esc(turn)}</b><small>${esc(turnNote)}</small></div>
+      </section>
+      <div class="grid2 bgrid">${progress}${recent}</div>` : `<section class="card bx-in" style="margin-top:28px"><h2>No campaigns yet</h2><p class="sub">Your BRXDGE manager shares each campaign here, so you can review the plan and follow it.</p></section>`}
       ${reports}`;
   }
 
+  // ----- Review content: everything the team sent, newest waiting first -----
+  function reviewItems(a) {
+    const q = rSearch.trim().toLowerCase();
+    const f = rFilter || (waitingContent(a).length ? 'waiting' : 'all');
+    const stOf = (x) => (x.status === 'awaiting' ? 'waiting' : x.status);
+    return allContent(a).filter(({ x, c }) => (f === 'all' || stOf(x) === f) && (!q || `${x.name} ${x.by} ${c.name}`.toLowerCase().includes(q)))
+      .sort((m, n) => (m.x.status === 'awaiting' ? 0 : 1) - (n.x.status === 'awaiting' ? 0 : 1) || String(n.x.sentAt).localeCompare(String(m.x.sentAt)));
+  }
+  function reviewFilters(a) {
+    const items = allContent(a), n = (k) => items.filter(({ x }) => k === 'all' || (x.status === 'awaiting' ? 'waiting' : x.status) === k).length;
+    const f = rFilter || (n('waiting') ? 'waiting' : 'all');
+    return chips('rf', [['waiting', 'Waiting for you', n('waiting')], ['approved', 'Approved', n('approved')], ['changes', 'Changes asked', n('changes')], ['all', 'All', n('all')]], f);
+  }
+  function reviewGrid(a) {
+    const items = reviewItems(a), f = rFilter || (waitingContent(a).length ? 'waiting' : 'all');
+    return items.length ? items.map(({ c, x }) => vCard(c, x)).join('')
+      : `<p class="empty bc-none">${rSearch ? 'Nothing matches that search.' : f === 'waiting' ? 'Nothing is waiting on you. You are all caught up.' : 'Nothing here yet.'}</p>`;
+  }
+  function brandReview(a) {
+    const plans = a.campaigns.filter(needsReview).sort(byDue);
+    const w = waitingContent(a).length;
+    return `${pageHead('Review content', 'Everything the BRXDGE team sent you to approve.')}
+      ${plans.length ? `<section class="chg wt" aria-labelledby="planH"><h2 id="planH">${icon('check')}${plural(plans.length, 'plan')} to approve</h2>
+        ${plans.map((c) => `<div class="chg-it"><p class="chg-f"><b>${esc(c.name)}</b> · needs your yes or your changes</p><button class="btn sm" type="button" data-goplan="${c.id}">Review the plan</button></div>`).join('')}</section>` : ''}
+      <div class="bc-tools" id="rTools">${reviewFilters(a)}${searchBox('rFind', rSearch, 'Search content')}${w ? `<button class="btn sm" type="button" data-start>Start reviewing (${w})</button>` : ''}</div>
+      <div class="vgrid" id="rGrid">${reviewGrid(a)}</div>`;
+  }
+
+  // ----- Campaigns -----
+  function brandCampaigns(a) {
+    const camps = a.campaigns;
+    return `${pageHead('Campaigns', 'Open a campaign to read its plan and see its content.')}
+      ${camps.length ? `<div class="bc-tools" id="bcTools">${bFilters(camps)}${camps.length > 5 ? searchBox('bcFind', bSearch, 'Search campaigns') : ''}</div><div class="bcs" id="bcs">${bGrid(camps)}</div>`
+        : `<section class="card"><h2>No campaigns yet</h2><p class="sub">Your BRXDGE manager shares each campaign here, so you can review the plan and follow it.</p></section>`}`;
+  }
   // one campaign, opened from a card: the plan, the content and the report
   function brandCampaign(a, id) {
     const c = a.campaigns.find((x) => x.id === id);
     if (!c) return null;
-    return `<a class="cback" href="#overview">${icon('back')}All campaigns</a>${campCard(c)}`;
+    return `<a class="cback" href="#campaigns">${icon('back')}All campaigns</a>${campCard(c)}`;
+  }
+
+  // ----- Approved deliverables -----
+  function approvedItems(a) {
+    const q = aSearch.trim().toLowerCase();
+    return allContent(a).filter(({ x, c }) => x.status === 'approved' && (aCamp === 'all' || String(c.id) === aCamp) && (!q || `${x.name} ${x.by} ${c.name}`.toLowerCase().includes(q)))
+      .sort((m, n) => String(n.x.decidedAt).localeCompare(String(m.x.decidedAt)));
+  }
+  function approvedGrid(a) {
+    const items = approvedItems(a);
+    return items.length ? items.map(({ c, x }) => vCard(c, x)).join('') : `<p class="empty bc-none">${aSearch || aCamp !== 'all' ? 'Nothing matches that.' : 'Nothing approved yet. Content you approve shows up here.'}</p>`;
+  }
+  function brandApproved(a) {
+    const n = allContent(a).filter(({ x }) => x.status === 'approved').length;
+    const sel = a.campaigns.length > 1 ? `<select id="aCamp" aria-label="Campaign"><option value="all">All campaigns</option>${a.campaigns.map((c) => `<option value="${c.id}" ${String(c.id) === aCamp ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>` : '';
+    return `${pageHead('Approved deliverables', n ? `${plural(n, 'piece')} of content you have approved.` : 'Content you approve shows up here.')}
+      <div class="bc-tools" id="aTools">${sel}${searchBox('aFind', aSearch, 'Search approved')}</div>
+      <div class="vgrid" id="aGrid">${approvedGrid(a)}</div>`;
   }
 
   function brandSummary(a) {
@@ -1067,75 +1202,104 @@
       </div>`;
   }
 
-  // phones: the same tab bar as the creator's, with "Review" in the middle
-  // while something waits for the brand
-  function brandTabBar(v) {
-    let nav = $('#tabs');
+  // the top navigation on wide screens, and the tab bar on phones
+  function brandNav(v) {
+    const n = waitingCount(B);
+    const bar = $('.bar .in');
+    let nav = $('#topnav');
     if (!nav) {
       nav = document.createElement('nav');
-      nav.id = 'tabs'; nav.className = 'tabs'; nav.setAttribute('aria-label', 'Your account');
-      document.body.appendChild(nav);
-      document.body.classList.add('has-tabs');
-      nav.addEventListener('click', (e) => {
-        if (e.target.closest('[data-review-any]')) {
-          if (brandRoute().v) { jumpTo = 'waiting'; location.hash = '#overview'; } else jump('waiting');
-          return;
-        }
-        const a = e.target.closest('a[href^="#"]');
-        if (a && (a.hash === location.hash || (!viewOf() && a.dataset.view === ''))) { e.preventDefault(); pageTop(); }
-      });
+      nav.id = 'topnav'; nav.className = 'topnav'; nav.setAttribute('aria-label', 'Sections');
+      bar.insertBefore(nav, $('#who'));
     }
-    const tab = (href, view, ic, label) => `<a href="${href}" data-view="${view}"${view === v ? ' aria-current="page"' : ''}>${icon(ic)}<span>${label}</span></a>`;
-    const n = waitingCount(B);
-    const mid = n ? `<button class="tab-up" type="button" data-review-any aria-label="Review, ${n} waiting">${icon('check')}<span>Review</span><i class="tb" aria-hidden="true">${n}</i></button>` : '';
-    nav.innerHTML = `${tab('#overview', '', 'home', 'Home')}${tab('#summary', 'summary', 'chart', 'Summary')}${mid}${tab('#activity', 'activity', 'pulse', 'Activity')}${tab('#profile', 'profile', 'user', 'Profile')}`;
+    const item = (href, view, label, badge) => `<a href="${href}" data-view="${view}"${view === v ? ' aria-current="page"' : ''}>${label}${badge ? `<i class="nb" aria-label="${badge} waiting">${badge}</i>` : ''}</a>`;
+    nav.innerHTML = `${item('#overview', '', 'Overview')}${item('#review', 'review', 'Review content', n)}${item('#campaigns', 'campaigns', 'Campaigns')}${item('#approved', 'approved', 'Approved')}`;
+    let tabs = $('#tabs');
+    if (!tabs) {
+      tabs = document.createElement('nav');
+      tabs.id = 'tabs'; tabs.className = 'tabs'; tabs.setAttribute('aria-label', 'Your account');
+      document.body.appendChild(tabs);
+      document.body.classList.add('has-tabs');
+    }
+    const tab = (href, view, ic, label, badge) => `<a href="${href}" data-view="${view}"${view === v ? ' aria-current="page"' : ''}>${icon(ic)}<span>${label}</span>${badge ? `<i class="tb" aria-label="${badge} waiting">${badge}</i>` : ''}</a>`;
+    tabs.innerHTML = `${tab('#overview', '', 'home', 'Home')}${tab('#review', 'review', 'check', 'Review', n)}${tab('#campaigns', 'campaigns', 'flag', 'Campaigns')}${tab('#approved', 'approved', 'ok2', 'Approved')}${tab('#profile', 'profile', 'user', 'Profile')}`;
+    // the page they're already on: no hash change, so take them to its top
+    [nav, tabs].forEach((el) => { el.onclick = (e) => { const x = e.target.closest('a[href^="#"]'); if (x && (x.hash === location.hash || (!location.hash && x.dataset.view === ''))) { e.preventDefault(); pageTop(); } }; });
   }
 
   function showBrand(opts = {}) {
     const { v, id } = brandRoute();
     const detail = v === 'campaign' ? brandCampaign(B, id) : null;
     const page = v === 'campaign' && !detail ? '' : v;
-    markView(page === 'campaign' ? '' : page);
-    brandTabBar(page === 'campaign' ? '' : page);
-    document.title = page === 'campaign' ? `${B.campaigns.find((x) => x.id === id).name} | BRXDGE` : page ? `${PAGES[page]} | BRXDGE` : `${B.brandName} | BRXDGE`;
-    main.innerHTML = page === 'profile' ? brandProfile(B) : page === 'activity' ? brandActivity(B) : page === 'summary' ? brandSummary(B) : page === 'campaign' ? detail : brandHome(B);
+    const navV = page === 'campaign' ? 'campaigns' : page;
+    markView(navV);
+    brandNav(navV);
+    document.title = page === 'campaign' ? `${B.campaigns.find((x) => x.id === id).name} | BRXDGE` : page ? `${(BRAND_MENU.find((m) => m.view === page) || {}).label} | BRXDGE` : `${B.brandName} | BRXDGE`;
+    const views = { review: brandReview, campaigns: brandCampaigns, approved: brandApproved, summary: brandSummary, activity: brandActivity, profile: brandProfile };
+    main.innerHTML = page === 'campaign' ? detail : (views[page] || brandHome)(B);
+    const play = !!(opts.moved || opts.first);
+    main.classList.toggle('enter', play);
+    animateIn(main, play);
     if (page === 'profile') main.querySelector('[data-signout]').addEventListener('click', signOut);
-    else if (!page || page === 'campaign') wireBrandHome(B);
+    else wireBrand(B);
     if (opts.moved) pageTop();
     if (opts.focusId) { const el = document.getElementById(`rv-${opts.focusId}`); if (el) el.focus({ preventScroll: false }); }
     if (jumpTo) { const t = jumpTo; jumpTo = ''; setTimeout(() => jump(t), 80); }
   }
-  function wireBrandHome(a) {
+  // who is next when someone steps through what is waiting
+  const queueFrom = (a, cid, sid) => {
+    const q = waitingContent(a).map(({ c, x }) => ({ cid: String(c.id), sid: x.id }));
+    const i = q.findIndex((m) => m.cid === String(cid) && m.sid === sid);
+    return i < 0 ? [] : q.slice(i).concat(q.slice(0, i));
+  };
+  function wireBrand(a) {
     main.querySelectorAll('[data-open]').forEach((btn) => btn.addEventListener('click', () => {
       const camp = btn.dataset.campReport ? a.campaigns.find((c) => String(c.id) === btn.dataset.campReport) : null;
       openReport(camp ? camp.report : a.reports.find((x) => x.id === btn.dataset.open));
     }));
-    // "Review the plan": open that campaign, at its approve box
     main.querySelectorAll('[data-goplan]').forEach((btn) => btn.addEventListener('click', () => { jumpTo = `rv-${btn.dataset.goplan}`; location.hash = `#campaign/${btn.dataset.goplan}`; }));
+    main.querySelectorAll('[data-start]').forEach((btn) => btn.addEventListener('click', () => {
+      const q = waitingContent(a).map(({ c, x }) => ({ cid: String(c.id), sid: x.id }));
+      if (q.length) openContent(a, q[0].cid, q[0].sid, q);
+    }));
+    // a tile opens its content; a waiting one carries the rest of the line
+    main.querySelectorAll('[data-cview]').forEach((btn) => btn.addEventListener('click', () => openContent(a, btn.dataset.cview, btn.dataset.s, queueFrom(a, btn.dataset.cview, btn.dataset.s))));
     // filters and search re-draw only the cards
-    const tools = main.querySelector('#bcTools');
-    if (tools) {
-      const draw = () => { main.querySelector('#bcs').innerHTML = bGrid(a.campaigns); };
+    const hook = (toolsId, attr, setter, draw, inputId, inputSetter) => {
+      const tools = main.querySelector(toolsId); if (!tools) return;
       tools.addEventListener('click', (e) => {
-        const f = e.target.closest('[data-flt]'); if (!f) return;
-        bFilter = f.dataset.flt;
-        tools.querySelectorAll('[data-flt]').forEach((x) => x.setAttribute('aria-pressed', String(x === f)));
+        const f = e.target.closest(`[data-${attr}]`); if (!f) return;
+        setter(f.dataset[attr]);
+        tools.querySelectorAll(`[data-${attr}]`).forEach((x) => x.setAttribute('aria-pressed', String(x === f)));
         draw();
       });
-      const find = main.querySelector('#bcFind');
-      if (find) find.addEventListener('input', () => { bSearch = find.value; draw(); });
+      const find = main.querySelector(inputId);
+      if (find) find.addEventListener('input', () => { inputSetter(find.value); draw(); });
+    };
+    const redraw = (gridId, html) => { const g = main.querySelector(gridId); if (g) g.innerHTML = html; wireTiles(a); };
+    hook('#bcTools', 'flt', (k) => { bFilter = k; }, () => redraw('#bcs', bGrid(a.campaigns)), '#bcFind', (v) => { bSearch = v; });
+    hook('#rTools', 'rf', (k) => { rFilter = k; }, () => redraw('#rGrid', reviewGrid(a)), '#rFind', (v) => { rSearch = v; });
+    const at = main.querySelector('#aTools');
+    if (at) {
+      const draw = () => redraw('#aGrid', approvedGrid(a));
+      const find = main.querySelector('#aFind'); if (find) find.addEventListener('input', () => { aSearch = find.value; draw(); });
+      const sel = main.querySelector('#aCamp'); if (sel) sel.addEventListener('change', () => { aCamp = sel.value; draw(); });
     }
     wireReviews(a);
+  }
+  // tiles drawn after a filter change need their click wired too
+  function wireTiles(a) {
+    main.querySelectorAll('#rGrid [data-cview],#aGrid [data-cview]').forEach((btn) => btn.addEventListener('click', () => openContent(a, btn.dataset.cview, btn.dataset.s, queueFrom(a, btn.dataset.cview, btn.dataset.s))));
   }
   function startBrand(a) {
     B = a;
     header(a.contactName || a.brandName, a.email, BRAND_MENU);
-    showBrand();
+    showBrand({ first: true });
     window.addEventListener('hashchange', () => showBrand({ moved: true }));
   }
 
   let bdlg = null;
-  async function openContent(a, campId, sid) {
+  async function openContent(a, campId, sid, queue = [], pos = 0) {
     const c = a.campaigns.find((x) => String(x.id) === String(campId));
     const item = c && (c.content || []).find((x) => x.id === sid);
     if (!item) return;
@@ -1148,10 +1312,11 @@
     }
     bdlg.innerHTML = `<div class="up-hd"><h2 id="ctH">${esc(item.name)}</h2><button class="x" type="button" data-x aria-label="Close">${icon('x')}</button></div><p class="up-help">Loading…</p>`;
     bdlg.querySelector('[data-x]').addEventListener('click', () => bdlg.close());
-    bdlg.showModal();
+    if (!bdlg.open) bdlg.showModal();
     let v;
     try { v = await api(`/api/brand/campaigns/${c.id}/content/${encodeURIComponent(sid)}/view`, { method: 'POST' }); } catch (ex) { bdlg.close(); toast(ex.message); return; }
     const waiting = item.status === 'awaiting';
+    const next = waiting && pos + 1 < queue.length ? queue[pos + 1] : null;
     const href = v.link && /^https?:\/\//i.test(v.link) ? v.link : '';
     const media = v.url ? (/^image\//.test(v.type) ? `<img src="${esc(API + v.url)}" alt="${esc(item.name)}">` : /pdf/.test(v.type) ? `<a class="btn" href="${esc(API + v.url)}" target="_blank" rel="noopener">Open PDF</a>` : `<video controls playsinline preload="metadata" src="${esc(API + v.url)}"></video>`)
       : v.driveId ? `<iframe src="https://drive.google.com/file/d/${encodeURIComponent(v.driveId)}/preview" allow="autoplay" title="${esc(item.name)}"></iframe>`
@@ -1159,12 +1324,12 @@
       : '<p class="up-help">This file is no longer here.</p>';
     bdlg.innerHTML = `<form id="ctForm" novalidate>
       <div class="up-hd"><h2 id="ctH">${esc(item.name)}</h2><button class="x" type="button" data-x aria-label="Close">${icon('x')}</button></div>
-      <p class="up-help">From ${esc(item.by || 'a creator')} for ${esc(c.name)}</p>
+      <p class="up-help">${queue.length > 1 ? `<span class="ct-pos">${pos + 1} of ${queue.length}</span> ` : ''}From ${esc(item.by || 'a creator')} for ${esc(c.name)}</p>
       <div class="ct-media">${media}</div>
       ${v.note ? `<p class="cp-note"><b>Their note:</b> ${esc(v.note)}</p>` : ''}
       ${waiting ? `<div class="f" id="ctAsk" hidden><label for="ctNote">What should change?</label><textarea id="ctNote" rows="3" maxlength="1000" placeholder="For example: make the promo code bigger on screen."></textarea></div>
         <div class="alert bad" id="ctErr" role="alert"></div>
-        <div class="cp-acts" id="ctActs"><button class="btn" type="button" id="ctOk">Approve</button><button class="btn ghost" type="button" id="ctChg">Ask for changes</button></div>
+        <div class="cp-acts" id="ctActs"><button class="btn" type="button" id="ctOk">Approve</button><button class="btn ghost" type="button" id="ctChg">Ask for changes</button>${next ? '<button class="btn ghost" type="button" id="ctSkip">Skip</button>' : ''}</div>
         <div class="cp-acts" id="ctSend" hidden><button class="btn" type="submit">Send to BRXDGE</button><button class="btn ghost" type="button" id="ctBack">Back</button></div>`
         : `<p class="up-help">${item.status === 'approved' ? 'You approved this.' : 'You asked for changes. The creator will send a new version.'}</p>`}
     </form>`;
@@ -1175,12 +1340,15 @@
       btn.disabled = true; err.classList.remove('on');
       try {
         const fresh = await api(`/api/brand/campaigns/${c.id}/content/${encodeURIComponent(sid)}/review`, { method: 'POST', body: JSON.stringify({ state, note }) });
+        B = fresh; showBrand({ focusId: queue.length ? null : c.id });
+        toast(`${state === 'approved' ? 'Approved. The BRXDGE team has been told.' : 'Sent. The BRXDGE team will work on the changes.'}${!next && queue.length > 1 ? ' That was the last one.' : ''}`);
+        // stepping through what is waiting: go straight to the next one
+        if (next) { openContent(B, next.cid, next.sid, queue, pos + 1); return; }
         bdlg.close();
-        B = fresh; showBrand({ focusId: c.id });
-        toast(state === 'approved' ? 'Approved. The BRXDGE team has been told.' : 'Sent. The BRXDGE team will work on the changes.');
       } catch (ex) { btn.disabled = false; err.textContent = ex.message; err.classList.add('on'); }
     };
     q('#ctOk').addEventListener('click', (e) => send('approved', '', e.currentTarget));
+    const skip = q('#ctSkip'); if (skip) skip.addEventListener('click', () => openContent(a, next.cid, next.sid, queue, pos + 1));
     q('#ctChg').addEventListener('click', () => { q('#ctAsk').hidden = false; q('#ctActs').hidden = true; q('#ctSend').hidden = false; q('#ctNote').focus(); });
     q('#ctBack').addEventListener('click', () => { q('#ctAsk').hidden = true; q('#ctActs').hidden = false; q('#ctSend').hidden = true; err.classList.remove('on'); });
     q('#ctForm').addEventListener('submit', (e) => {
@@ -1192,7 +1360,6 @@
   }
 
   function wireReviews(a) {
-    main.querySelectorAll('[data-cview]').forEach((btn) => btn.addEventListener('click', () => openContent(a, btn.dataset.cview, btn.dataset.s)));
     async function send(id, state, note, btn, err) {
       btn.disabled = true;
       try {
