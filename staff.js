@@ -295,6 +295,10 @@
     },
 
     reports() {
+      const tab = ui.q ? 'brand' : rpt.tab;
+      const tabs = `<div class="rtabs" role="tablist">${[['perf', 'Performance'], ['brand', 'Brand reports']].map(([k, l]) => `<button type="button" role="tab" data-act="rp-tab" data-k="${k}" aria-selected="${tab === k}" class="${tab === k ? 'on' : ''}">${l}${k === 'brand' ? `<em>${D.reports.length}</em>` : ''}</button>`).join('')}</div>`;
+      const ranges = tab === 'perf' ? `<div class="filters" role="group" aria-label="Period">${[['30', 'Last 30 days'], ['90', 'Last 90 days'], ['all', 'All time']].map(([k, l]) => `<button type="button" data-act="rp-range" data-k="${k}" class="${rpt.range === k ? 'on' : ''}" aria-pressed="${rpt.range === k}">${l}</button>`).join('')}</div>` : '';
+      if (tab === 'perf') return hello('Reports', 'How your campaigns, creators and brands are performing. The brand reports you share with a passcode are under Brand reports.') + `<div class="rbar">${tabs}${ranges}</div>` + perfView();
       const list = D.reports.filter(rMatch).sort((a, b) => ts(b.updatedAt) - ts(a.updatedAt));
       const cards = list.map((r) => {
         const logins = D.brands.filter((b) => bReportIds(b).includes(r.id)).length;
@@ -309,7 +313,7 @@
           <div class="acts"><button class="btn dk sm" type="button" data-act="report-open" data-id="${esc(r.id)}">Open report</button><button class="btn sm" type="button" data-act="report-copy" data-id="${esc(r.id)}">Copy link</button></div>
         </article>`;
       }).join('');
-      return hello('Reports', ui.q ? `Results for “${esc(ui.q)}”` : 'Every brand report: who posted, and who can open it.', btnAdd('report'))
+      return hello('Reports', ui.q ? `Results for “${esc(ui.q)}”` : 'Every brand report: who posted, and who can open it.', btnAdd('report')) + `<div class="rbar">${tabs}</div>`
         + (list.length ? `<div class="cgrid">${cards}</div>` : `<section class="card">${empty('No reports here', D.reports.length ? 'No reports match your search.' : 'Add a brand report to share a campaign’s results with the brand.', 'rp')}</section>`);
     },
 
@@ -375,25 +379,134 @@
 
   /* ======================= SHELL ======================= */
   function nav() {
-    const items = [
-      ['overview', 'Overview', 'ov'],
-      ['creators', 'Creators and pages', 'cr', D.pending.length, true],
-      ['brands', 'Brands', 'br', D.brands.filter((b) => b.active).length],
-      ['campaigns', 'Campaigns', 'cp', D.campaigns.filter((c) => LIVE.includes(c.status)).length],
-      ['reviews', 'Internal reviews', 'rv', D.toReview.length, true],
-      ['approvals', 'Client approvals', 'ca', D.clientTodo.length, true],
-      ['reports', 'Reports', 'rp', D.reports.length],
-      ['inbox', 'Inbox', 'in', D.messages.filter((m) => ts(m.receivedAt) > seenAt()).length, true],
-      ['team', 'Team', 'tm'],
+    // grouped by the job: the work on campaigns in the order it flows, then people, then what is shared and said.
+    // A highlighted number is something for you to do; a muted one is just a total.
+    const groups = [
+      ['', [['overview', 'Overview', 'ov']]],
+      ['Campaigns', [
+        ['campaigns', 'Campaigns', 'cp', D.campaigns.filter((c) => LIVE.includes(c.status)).length],
+        ['reviews', 'Internal reviews', 'rv', D.toReview.length, true],
+        ['approvals', 'Client approvals', 'ca', D.clientTodo.length, true],
+      ]],
+      ['People', [
+        ['creators', 'Creators and pages', 'cr', D.pending.length, true],
+        ['brands', 'Brands', 'br', D.brands.filter((b) => b.active).length],
+      ]],
+      ['Sharing', [
+        ['reports', 'Reports', 'rp', D.reports.length],
+        ['inbox', 'Inbox', 'in', D.messages.filter((m) => ts(m.receivedAt) > seenAt()).length, true],
+      ]],
+      ['Workspace', [['team', 'Team', 'tm']]],
     ];
     const cur = ui.page === 'search' ? '' : ui.page;
-    $('#nav').innerHTML = items.map(([p, l, i, n, hot]) => `<button type="button" class="${cur === p ? 'on' : ''}" data-page="${p}" ${cur === p ? 'aria-current="page"' : ''}>${ico(i)}${l}${n ? `<span class="n ${hot ? 'hot' : ''}">${n}</span>` : ''}</button>`).join('');
+    const item = ([p, l, i, n, hot]) => `<button type="button" class="${cur === p ? 'on' : ''}" data-page="${p}" ${cur === p ? 'aria-current="page"' : ''}>${ico(i)}${l}${n ? `<span class="n ${hot ? 'hot' : ''}">${n}</span>` : ''}</button>`;
+    $('#nav').innerHTML = groups.map(([label, list]) => `<div class="ng" ${label ? `role="group" aria-label="${label}"` : ''}>${label ? `<div class="nl" aria-hidden="true">${label}</div>` : ''}${list.map(item).join('')}</div>`).join('');
     const weekSignups = D.talents.filter((a) => Date.now() - ts(a.createdAt) < 7 * DAY).length;
     $('#sbox').innerHTML = `<small>This week</small><b>${plural(weekSignups, 'talent sign-up')}</b> and <b>${plural(recentMessages().length, 'message')}</b>`;
     $('#me').innerHTML = `${av(D.me, '', 's')}<span>${esc(D.me)}</span>`;
     $('#crumb').innerHTML = `Campaign workspace / <b>${TITLES[ui.page]}</b>`;
     bell();
   }
+
+  /* ---------- Reports: how the campaigns are performing ---------- */
+  // The brand reports (shareable, with a passcode) live under their own tab.
+  const rpt = { tab: 'perf', range: '30' };
+  const dur = (ms) => {
+    if (!(ms >= 0)) return '—';
+    const h = ms / 3600000;
+    return h < 1 ? `${Math.max(1, Math.round(ms / 60000))}m` : h < 48 ? `${Math.round(h * 10) / 10}h` : `${Math.round(h / 24 * 10) / 10}d`;
+  };
+  const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : NaN);
+  const pct = (n, d) => (d ? `${Math.round(n / d * 100)}%` : '—');
+  function perfData() {
+    const since = rpt.range === 'all' ? 0 : Date.now() - Number(rpt.range) * DAY;
+    const inR = (t) => ts(t) > 0 && ts(t) >= since;
+    const all = D.campaigns.flatMap((c) => (c.submissions || []).map((s) => ({ c, s })));
+    const pieces = all.filter(({ s }) => s.state !== 'replaced' && inR(s.at));
+    const decided = all.filter(({ s }) => s.client && inR(s.client.decidedAt));
+    const approved = decided.filter(({ s }) => s.client.status === 'approved');
+    const revisions = all.flatMap(({ c, s }) => (s.thread || []).filter((m) => m.kind === 'changes' && inR(m.at)).map((m) => ({ c, s, m })));
+    return { since, inR, all, pieces, decided, approved, revisions };
+  }
+  function perfView() {
+    const P = perfData();
+    const { pieces, decided, approved, revisions } = P;
+    const earned = approved.reduce((n, { c }) => n + (c.pay || 0), 0);
+    const firstTime = approved.filter(({ s }) => !s.replaces).length;
+    const toApprove = avg(approved.map(({ s }) => ts(s.client.decidedAt) - ts(s.at)).filter((n) => n >= 0));
+    const tile = (l, v, d, i, cls = '') => `<div class="kpi ${cls}"><span class="t"><span>${l}</span><span class="ic">${ico(i)}</span></span><b>${v}</b><span class="d">${d}</span></div>`;
+    const rangeName = rpt.range === 'all' ? 'all time' : `the last ${rpt.range} days`;
+    let h = `<div class="kpis" style="--k:6">${[
+      tile('Submitted', pieces.length, 'Pieces creators sent', 'fi'),
+      tile('Brand approved', approved.length, approved.length ? `${firstTime} approved first time` : 'None yet', 'ca'),
+      tile('Approval rate', pct(approved.length, decided.length), decided.length ? `of ${plural(decided.length, 'brand answer')}` : 'No brand answers yet', 'ok'),
+      tile('Time to approval', dur(toApprove), 'From upload to brand yes', 'ck'),
+      tile('Revision requests', revisions.length, revisions.length ? 'Changes asked for' : 'None asked', 'un', revisions.length > 6 ? 'dwarn' : ''),
+      tile('Creator earnings', money(earned), 'Brand-approved posts', 'rc'),
+    ].join('')}</div>`;
+
+    // the last 8 weeks, week by week
+    const weeks = [...Array(8)].map((_, i) => { const end = Date.now() - (7 - i) * 7 * DAY, start = end - 7 * DAY; return { start, end, sub: 0, ok: 0 }; });
+    const wk = (t) => weeks.find((w) => ts(t) > w.start && ts(t) <= w.end);
+    P.all.forEach(({ s }) => {
+      if (s.state !== 'replaced') { const w = wk(s.at); if (w) w.sub++; }
+      if (s.client && s.client.status === 'approved') { const w = wk(s.client.decidedAt); if (w) w.ok++; }
+    });
+    const top = Math.max(1, ...weeks.map((w) => Math.max(w.sub, w.ok)));
+    const bar = (n, cls) => `<i class="${cls}${n ? '' : ' z'}" style="height:${n ? Math.max(6, Math.round(n / top * 100)) : 0}%">${n ? `<b>${n}</b>` : ''}</i>`;
+    const chartLabel = `Submissions and brand approvals per week: ${weeks.map((w) => `${date(new Date(w.end).toISOString(), false)} ${w.sub} sent ${w.ok} approved`).join('; ')}`;
+    const chart = weeks.some((w) => w.sub || w.ok)
+      ? `<div class="pfchart" role="img" aria-label="${esc(chartLabel)}">${weeks.map((w) => `<div class="pfw"><div class="pfbars">${bar(w.sub, 's')}${bar(w.ok, 'a')}</div><small>${esc(date(new Date(w.end).toISOString(), false))}</small></div>`).join('')}</div>
+         <div class="pfleg"><span><i class="s"></i>Submitted</span><span><i class="a"></i>Brand approved</span><span>Weeks ending on the date shown</span></div>`
+      : empty('No activity yet', 'Weekly submissions and approvals show up here once creators start sending content.', 'rp');
+
+    // where the content got to
+    const n1 = pieces.length, n2 = pieces.filter(({ s }) => s.client || s.state === 'approved').length, n3 = pieces.filter(({ s }) => s.client).length, n4 = pieces.filter(({ s }) => s.client && s.client.status === 'approved').length;
+    const step = (i, l, n, prev, col) => `<div class="stage"><div class="l"><span><i>${i}</i>${l}</span><b>${n}${prev ? ` <small class="muted">${pct(n, prev)} of the step before</small>` : ''}</b></div><div class="tr"><i style="width:${n1 ? Math.round(n / n1 * 100) : 0}%;background:${col}"></i></div></div>`;
+    const funnel = n1 ? `<div class="pad">${step(1, 'Submitted', n1, 0, '#141414')}${step(2, 'Passed internal review', n2, n1, '#8E7CC3')}${step(3, 'Sent to the brand', n3, n2, '#D9A63A')}${step(4, 'Approved by the brand', n4, n3, '#2E9E68')}</div>` : empty('Nothing sent in this period', 'Pick a longer period to see more.', 'rv');
+    h += `<div class="cols">${card('Activity by week', 'Last 8 weeks', chart)}${card('Content funnel', `Pieces sent in ${rangeName}`, funnel)}</div>`;
+
+    // campaign by campaign
+    const rows = D.campaigns.map((c) => {
+      const mine = (x) => x.c.id === c.id;
+      const ps = pieces.filter(mine), ap = approved.filter(mine), rv = revisions.filter(mine);
+      const t = avg(ap.map(({ s }) => ts(s.client.decidedAt) - ts(s.at)).filter((n) => n >= 0));
+      const tt = cTot(c);
+      return { c, sent: ps.length, ok: ap.length, rev: rv.length, t, earn: ap.length * (c.pay || 0), tot: tt, active: ps.length + ap.length + rv.length > 0 };
+    }).filter((r) => r.active || LIVE.includes(r.c.status)).sort((a, b) => b.ok - a.ok || b.sent - a.sent || a.c.name.localeCompare(b.c.name));
+    const crow = rows.slice(0, 12).map((r) => {
+      const [due, late] = dueText(r.c);
+      return `<tr class="click" data-camp="${r.c.id}" tabindex="0"><td class="lead"><span class="who">${blogo(r.c.brandName)}<span><b>${esc(r.c.name)}</b><small>${esc(r.c.brandName)}</small></span></span></td>
+        <td data-l="Progress">${pbar(r.tot.a, r.c.deliverables, 'g')}</td><td data-l="Sent">${r.sent}</td><td data-l="Approved">${r.ok}</td><td data-l="Revisions">${r.rev}</td><td data-l="Time to approval">${dur(r.t)}</td><td data-l="Earned">${money(r.earn)}</td><td data-l="Due"><span class="${late}">${r.c.deadline ? esc(due) : '—'}</span></td></tr>`;
+    }).join('');
+    h += `<section class="card scroll rpcamp" style="margin-top:18px"><header><div><h3>Campaigns</h3><p>Progress is all-time. The other numbers cover ${rangeName}.</p></div>${lnk('campaigns')}</header>${crow
+      ? `<table class="stack"><thead><tr><th>Campaign</th><th>Progress</th><th>Sent</th><th>Approved</th><th>Revisions</th><th>Time to approval</th><th>Earned</th><th>Due</th></tr></thead><tbody>${crow}</tbody></table>`
+      : empty('No campaigns yet', 'Start one with Add campaign.', 'cp')}</section>`;
+
+    // creators and brands
+    const by = new Map();
+    const slot = (c, x) => { const who = crInfo({ ref: x.ref, name: x.by }); const k = x.ref; if (!by.has(k)) by.set(k, { who, sent: 0, ok: 0, rev: 0, earn: 0 }); return by.get(k); };
+    pieces.forEach(({ c, s }) => { slot(c, s).sent++; });
+    approved.forEach(({ c, s }) => { const r = slot(c, s); r.ok++; r.earn += c.pay || 0; });
+    revisions.forEach(({ c, s }) => { slot(c, s).rev++; });
+    const crList = [...by.values()].sort((a, b) => b.ok - a.ok || b.sent - a.sent || a.who.name.localeCompare(b.who.name)).slice(0, 8);
+    const crRows = crList.map((r) => `<div class="row${r.who.key ? '' : ' static'}" ${r.who.key ? `data-open="${r.who.key}" role="button" tabindex="0"` : ''}>${av(r.who.name, r.who.photo)}<div class="info"><b>${esc(r.who.name)}</b><small>${plural(r.sent, 'piece')} sent · ${r.ok} approved${r.rev ? ` · ${plural(r.rev, 'revision')}` : ''}</small></div><div class="pfn"><b>${money(r.earn)}</b><small>earned</small></div></div>`).join('');
+
+    const bm = new Map();
+    const bslot = (c) => { const k = c.brandName || 'Brand'; if (!bm.has(k)) bm.set(k, { name: k, sent: 0, answered: 0, times: [], waiting: 0, late: 0 }); return bm.get(k); };
+    P.all.forEach(({ c, s }) => {
+      if (!s.client) return;
+      const r = bslot(c);
+      if (P.inR(s.client.sentAt)) r.sent++;
+      if (s.client.decidedAt && P.inR(s.client.decidedAt)) { r.answered++; const d = ts(s.client.decidedAt) - ts(s.client.sentAt); if (d >= 0) r.times.push(d); }
+      if (s.state !== 'replaced' && s.client.status === 'awaiting') { r.waiting++; if (Date.now() - ts(s.client.sentAt) > OVERDUE_MS) r.late++; }
+    });
+    const bList = [...bm.values()].filter((r) => r.sent || r.answered || r.waiting).sort((a, b) => b.late - a.late || b.waiting - a.waiting || b.answered - a.answered);
+    const bRows = bList.slice(0, 8).map((r) => `<div class="row static">${av(r.name, '', 'sq')}<div class="info"><b>${esc(r.name)}</b><small>${r.sent} sent · ${r.answered} answered</small><small>Replies in ${dur(avg(r.times))}</small></div><div class="pfn">${r.waiting ? `<span class="ch ${r.late ? 'r' : 'b'}">${r.late ? `${r.late} overdue` : `${r.waiting} waiting`}</span>` : '<span class="muted">Nothing waiting</span>'}</div></div>`).join('');
+    h += `<div class="cols">${card('Top creators', `By brand approvals in ${rangeName}`, crRows || empty('No creators yet', 'Creators who send content show up here.', 'cr'))}${card('Brand response', 'How fast brands answer', bRows || empty('Nothing sent to brands', 'Brands show up here once you send them content.', 'br'))}</div>`;
+    return h;
+  }
+
 
   function bell() {
     const seen = seenAt();
@@ -1678,6 +1791,8 @@
         toast('Message deleted'); await refresh();
       });
     },
+    'rp-tab'(t) { rpt.tab = t.dataset.k === 'brand' ? 'brand' : 'perf'; render(); },
+    'rp-range'(t) { rpt.range = ['30', '90', 'all'].includes(t.dataset.k) ? t.dataset.k : '30'; render(); },
     'team-add'() { openDrawer({ type: 'team-add' }); },
     async 'team-remove'(t) {
       const u = t.dataset.id;
