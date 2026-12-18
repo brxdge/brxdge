@@ -816,6 +816,22 @@
       <div class="cp-acts"><button class="btn sm" type="button" data-approve="${c.id}">Approve now</button><button class="btn ghost sm" type="button" data-ask="${c.id}">Add another note</button></div>${ask}` : ''}</div>`;
   }
 
+  // Content the BRXDGE team sent this brand to approve (stage 2), newest first.
+  const CTST = { awaiting: ['Waiting for you', 'b'], approved: ['Approved', 'g'], changes: ['Changes asked', 'a'] };
+  function contentBox(c) {
+    const items = c.content || [];
+    if (!items.length) return '';
+    const wait = items.filter((x) => x.status === 'awaiting').length;
+    return `<div class="cp-ct" id="ct-${c.id}" tabindex="-1"><h4>Content to review${wait ? ` <span class="cp-wait">${wait} waiting</span>` : ''}</h4>
+      <ul class="cts">${items.map((x) => `<li class="ct">
+        <span class="up-ic">${icon(x.kind === 'link' ? 'link' : 'file')}</span>
+        <span class="up-tx"><b>${esc(x.name)}</b><small>${esc([`from ${x.by || 'a creator'}`, `sent ${when(x.sentAt)}`].join(' · '))}</small>
+          ${x.status !== 'awaiting' ? `<small>${x.mine ? 'You' : esc(x.decidedBy || 'The team')} ${x.status === 'approved' ? 'approved it' : 'asked for changes'}${x.note ? `: “${esc(x.note)}”` : ''}</small>` : ''}</span>
+        <span class="up-st ${x.status === 'awaiting' ? 'submitted' : esc(x.status)}">${esc(CTST[x.status] ? CTST[x.status][0] : x.status)}</span>
+        <div class="up-fix"><button class="btn sm" type="button" data-cview="${c.id}" data-s="${esc(x.id)}">${x.status === 'awaiting' ? 'Watch and review' : 'Watch again'}</button></div>
+      </li>`).join('')}</ul></div>`;
+  }
+
   function campCard(c) {
     const t = c.creators.reduce((x, y) => ({ s: x.s + y.submitted, a: x.a + y.approved }), { s: 0, a: 0 });
     const [dueText, late] = due(c);
@@ -834,6 +850,7 @@
       </div>
       <div class="cp-prog">${bar('Submitted', t.s, c.deliverables, '')}${bar('Approved', t.a, c.deliverables, 'g')}</div>
       ${reviewBox(c)}
+      ${contentBox(c)}
       <details class="cp-more" ${needsReview(c) ? 'open' : ''}><summary>The plan: brief, checklist and creators</summary><div class="cp-plan">${plan}</div></details>
       ${c.report ? `<div class="cp-foot"><button class="btn ghost sm" type="button" data-open="${esc(c.report.id)}" data-camp-report="${c.id}">Open the report</button></div>` : ''}
     </article>`;
@@ -881,7 +898,65 @@
     if (focusId) { const el = document.getElementById(`rv-${focusId}`); if (el) el.focus({ preventScroll: false }); }
   }
 
+  let bdlg = null;
+  async function openContent(a, campId, sid) {
+    const c = a.campaigns.find((x) => String(x.id) === String(campId));
+    const item = c && (c.content || []).find((x) => x.id === sid);
+    if (!item) return;
+    if (!bdlg) {
+      bdlg = document.createElement('dialog');
+      bdlg.className = 'updlg ctdlg';
+      bdlg.setAttribute('aria-labelledby', 'ctH');
+      document.body.appendChild(bdlg);
+      bdlg.addEventListener('close', () => { bdlg.querySelectorAll('video').forEach((v) => v.pause()); bdlg.innerHTML = ''; });
+    }
+    bdlg.innerHTML = `<div class="up-hd"><h2 id="ctH">${esc(item.name)}</h2><button class="x" type="button" data-x aria-label="Close">${icon('x')}</button></div><p class="up-help">Loading…</p>`;
+    bdlg.querySelector('[data-x]').addEventListener('click', () => bdlg.close());
+    bdlg.showModal();
+    let v;
+    try { v = await api(`/api/brand/campaigns/${c.id}/content/${encodeURIComponent(sid)}/view`, { method: 'POST' }); } catch (ex) { bdlg.close(); toast(ex.message); return; }
+    const waiting = item.status === 'awaiting';
+    const href = v.link && /^https?:\/\//i.test(v.link) ? v.link : '';
+    const media = v.url ? (/^image\//.test(v.type) ? `<img src="${esc(API + v.url)}" alt="${esc(item.name)}">` : /pdf/.test(v.type) ? `<a class="btn" href="${esc(API + v.url)}" target="_blank" rel="noopener">Open PDF</a>` : `<video controls playsinline preload="metadata" src="${esc(API + v.url)}"></video>`)
+      : v.driveId ? `<iframe src="https://drive.google.com/file/d/${encodeURIComponent(v.driveId)}/preview" allow="autoplay" title="${esc(item.name)}"></iframe>`
+      : href ? `<div class="ct-link">${icon('link')}<b>${esc(new URL(href).hostname.replace(/^www\./, ''))}</b><a class="btn" href="${esc(href)}" target="_blank" rel="noopener">Open the post</a></div>`
+      : '<p class="up-help">This file is no longer here.</p>';
+    bdlg.innerHTML = `<form id="ctForm" novalidate>
+      <div class="up-hd"><h2 id="ctH">${esc(item.name)}</h2><button class="x" type="button" data-x aria-label="Close">${icon('x')}</button></div>
+      <p class="up-help">From ${esc(item.by || 'a creator')} for ${esc(c.name)}</p>
+      <div class="ct-media">${media}</div>
+      ${v.note ? `<p class="cp-note"><b>Their note:</b> ${esc(v.note)}</p>` : ''}
+      ${waiting ? `<div class="f" id="ctAsk" hidden><label for="ctNote">What should change?</label><textarea id="ctNote" rows="3" maxlength="1000" placeholder="For example: make the promo code bigger on screen."></textarea></div>
+        <div class="alert bad" id="ctErr" role="alert"></div>
+        <div class="cp-acts" id="ctActs"><button class="btn" type="button" id="ctOk">Approve</button><button class="btn ghost" type="button" id="ctChg">Ask for changes</button></div>
+        <div class="cp-acts" id="ctSend" hidden><button class="btn" type="submit">Send to BRXDGE</button><button class="btn ghost" type="button" id="ctBack">Back</button></div>`
+        : `<p class="up-help">${item.status === 'approved' ? 'You approved this.' : 'You asked for changes. The creator will send a new version.'}</p>`}
+    </form>`;
+    bdlg.querySelector('[data-x]').addEventListener('click', () => bdlg.close());
+    if (!waiting) return;
+    const q = (s) => bdlg.querySelector(s), err = q('#ctErr');
+    const send = async (state, note, btn) => {
+      btn.disabled = true; err.classList.remove('on');
+      try {
+        const fresh = await api(`/api/brand/campaigns/${c.id}/content/${encodeURIComponent(sid)}/review`, { method: 'POST', body: JSON.stringify({ state, note }) });
+        bdlg.close();
+        renderBrand(fresh, c.id);
+        toast(state === 'approved' ? 'Approved. The BRXDGE team has been told.' : 'Sent. The BRXDGE team will work on the changes.');
+      } catch (ex) { btn.disabled = false; err.textContent = ex.message; err.classList.add('on'); }
+    };
+    q('#ctOk').addEventListener('click', (e) => send('approved', '', e.currentTarget));
+    q('#ctChg').addEventListener('click', () => { q('#ctAsk').hidden = false; q('#ctActs').hidden = true; q('#ctSend').hidden = false; q('#ctNote').focus(); });
+    q('#ctBack').addEventListener('click', () => { q('#ctAsk').hidden = true; q('#ctActs').hidden = false; q('#ctSend').hidden = true; err.classList.remove('on'); });
+    q('#ctForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const note = q('#ctNote').value.trim();
+      if (!note) { err.textContent = 'Tell the team what to change.'; err.classList.add('on'); q('#ctNote').focus(); return; }
+      send('changes', note, q('#ctSend [type=submit]'));
+    });
+  }
+
   function wireReviews(a) {
+    main.querySelectorAll('[data-cview]').forEach((btn) => btn.addEventListener('click', () => openContent(a, btn.dataset.cview, btn.dataset.s)));
     async function send(id, state, note, btn, err) {
       btn.disabled = true;
       try {
