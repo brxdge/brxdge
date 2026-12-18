@@ -141,6 +141,7 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
     const refs = talentRefs(a);
     const mine = [], open = [];
     db.prepare(`SELECT * FROM workspace_campaigns ORDER BY id DESC`).all().forEach((c) => {
+      if (c.status === 'draft') return; // creators only see a campaign once the team makes it live
       const creators = jsonList(c.creators);
       const me = creators.find((x) => refs.has(String(x.ref)));
       if (!me && !(c.openToAll && LIVE_CAMPAIGN.includes(c.status) && a.status === 'approved')) return;

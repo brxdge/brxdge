@@ -104,7 +104,7 @@
     if (res.status === 401) { signOutLocal(); throw new Error('Your session ended. Sign in again.'); }
     let data = {};
     try { data = await res.json(); } catch (e) { /* not JSON */ }
-    if (!res.ok) { const err = new Error(data.error || 'Something went wrong. Try again.'); err.field = data.field; throw err; }
+    if (!res.ok) { const err = new Error(data.error || 'Something went wrong. Try again.'); err.field = data.field; err.needsBrand = !!data.needsBrand; throw err; }
     return data;
   }
 
@@ -1442,7 +1442,13 @@
       const c = campById(t.dataset.id);
       if (!c || c.status === t.dataset.s) return;
       await busy(t, async () => {
-        await api(`/api/staff/campaigns/${c.id}`, { method: 'POST', body: { status: t.dataset.s } });
+        const path = `/api/staff/campaigns/${c.id}`;
+        try { await api(path, { method: 'POST', body: { status: t.dataset.s } }); }
+        catch (e) {
+          if (!e.needsBrand) throw e;
+          if (!confirm(`${e.message}\n\nCreators on this campaign will see it right away. Go live anyway?`)) return;
+          await api(path, { method: 'POST', body: { status: t.dataset.s, override: true } });
+        }
         toast(`${c.name}: ${CST[t.dataset.s][0]}`); await refresh();
       });
     },
