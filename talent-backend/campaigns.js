@@ -23,6 +23,18 @@ const MAX_COUNT = 1000;
 const drive = require('./drive');
 const files = require('./files');
 const SUB_STATES = ['submitted', 'approved', 'changes'];
+// What the team checks on every submission before approving it (Internal
+// reviews). The campaign's own checklist items are added after these.
+const REVIEW_CHECKS = [
+  'Meets the brief and the platform format',
+  'Brand or product shown clearly',
+  'Required talking points or promo code included',
+  'Disclosure (#ad / #partner) present',
+  'Audio clear, no copyrighted music',
+  'No competitor brands or prohibited content',
+  'Age and compliance requirements met',
+];
+const checksFor = (requirements) => [...new Set([...REVIEW_CHECKS, ...requirements.map((x) => String(x).trim()).filter(Boolean)])];
 
 module.exports = function registerCampaigns(app, { db, requireAuth }) {
   const nowIso = () => new Date().toISOString();
@@ -31,6 +43,7 @@ module.exports = function registerCampaigns(app, { db, requireAuth }) {
   const shape = (r) => r && ({
     ...r, platforms: list(r.platforms), requirements: list(r.requirements), creators: list(r.creators), brandReviews: list(r.brandReviews),
     openToAll: !!r.openToAll, pay: (r.payCents || 0) / 100, submissions: list(r.submissions),
+    reviewChecks: checksFor(list(r.requirements)),
   });
   const q = {
     all: db.prepare(`SELECT * FROM workspace_campaigns ORDER BY id DESC`),
@@ -257,6 +270,10 @@ module.exports = function registerCampaigns(app, { db, requireAuth }) {
     if (!SUB_STATES.includes(b.state)) return res.status(400).json({ error: 'Choose Approve or Ask for changes.' });
     const note = text(b.note, 1000);
     if (b.state === 'changes' && !note) return res.status(400).json({ error: 'Tell them what to change.', field: 'note' });
+    if (b.state === 'approved' && b.fromReview && s.state !== 'approved') {
+      const done = new Set(((s.review && s.review.checked) || []));
+      if (checksFor(list(c.requirements)).some((x) => !done.has(x))) return res.status(400).json({ error: 'Finish the checklist before approving.' });
+    }
     const creators = list(c.creators);
     const x = creators.find((y) => y.ref === s.ref);
     // one time for both, so the creator's Activity shows the review once
@@ -272,11 +289,42 @@ module.exports = function registerCampaigns(app, { db, requireAuth }) {
         x.progressAt = at;
       }
     }
+    if (s.client && b.state !== 'approved') delete s.client; // taking an approval back pulls it back from the brand too
     s.state = b.state;
     s.note = b.state === 'changes' ? note : '';
     s.reviewedBy = req.session.username || '';
     s.reviewedAt = at;
     db.prepare(`UPDATE workspace_campaigns SET creators = ?, submissions = ?, updatedAt = ? WHERE id = ?`).run(JSON.stringify(creators), JSON.stringify(subs), nowIso(), c.id);
     res.json({ ok: true, campaign: shape(find(c.id)) });
+  });
+
+  // ---- internal review: the checklist and comments on one submission ----
+  // Body: { checked: [the checklist items ticked so far], comment }. Either
+  // one, or both. Comments are for the team only; creators never see them.
+  // The first tick or comment moves it from "Not started" to "In review".
+  app.post('/api/staff/campaigns/:id/submissions/:sid/review', requireAuth, (req, res) => {
+    const c = find(req.params.id);
+    if (!c) return res.status(404).json({ error: 'That campaign no longer exists.' });
+    const subs = list(c.submissions);
+    const s = subs.find((x) => x.id === req.params.sid);
+    if (!s) return res.status(404).json({ error: 'That submission is no longer on this campaign.' });
+    if (s.state === 'replaced') return res.status(400).json({ error: 'They sent a newer version of this one. Review that one instead.' });
+    const b = req.body || {};
+    const by = req.session.username || '';
+    const at = nowIso();
+    const r = s.review = s.review || { checked: [], comments: [], startedAt: null, startedBy: '' };
+    if (Array.isArray(b.checked)) {
+      const valid = new Set(checksFor(list(c.requirements)));
+      r.checked = [...new Set(b.checked.map(String).filter((x) => valid.has(x)))];
+      if (!r.startedAt) { r.startedAt = at; r.startedBy = by; }
+    }
+    const comment = text(b.comment, 1000);
+    if (comment) {
+      r.comments = (r.comments || []).slice(-199);
+      r.comments.push({ id: Math.random().toString(36).slice(2, 10), by, at, text: comment });
+      if (!r.startedAt) { r.startedAt = at; r.startedBy = by; }
+    }
+    db.prepare(`UPDATE workspace_campaigns SET submissions = ?, updatedAt = ? WHERE id = ?`).run(JSON.stringify(subs), nowIso(), c.id);
+    res.json({ ok: true, review: r });
   });
 };

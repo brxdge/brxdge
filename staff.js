@@ -44,6 +44,17 @@
     mo: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',
     sr: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
     ls: '<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>',
+    pl: '<path d="M8 5l11 7-11 7z"/>',
+    ca: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/>',
+    ey: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>',
+    ck: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+    cm: '<path d="M4 5.5A1.5 1.5 0 015.5 4h13A1.5 1.5 0 0120 5.5v9a1.5 1.5 0 01-1.5 1.5H10l-4.5 4v-4h0A1.5 1.5 0 014 14.5z"/>',
+    fi: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',
+    ln: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+    im: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-4.5 4 3.5 3-2.5 4 3.5"/>',
+    dn: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/>',
+    rv: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 13l2.2 2.2L15.5 11"/>',
+    un: '<path d="M4 12a8 8 0 1 0 2.6-5.9M4 4v4h4"/>',
     dr: '<path d="M8.5 4h7l6 10.5-3.5 6h-12L2.5 14.5z"/><path d="M8.5 4l6 10.5H21M15.5 4l-6.5 11M6 20.5l3-6"/>',
   };
   const ico = (k, c = 'i') => `<svg class="${c}" viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>`;
@@ -103,9 +114,9 @@
   let savedView = 'list';
   try { savedView = localStorage.getItem(VIEW_KEY) === 'grid' ? 'grid' : 'list'; } catch (e) { /* storage blocked */ }
   // cq/csort/cview: the Campaigns page's own search box, sort and list/grid view
-  const ui = { page: 'overview', q: '', f: { creators: 'all', brands: 'all', campaigns: 'all' }, cq: '', csort: 'deadline', cview: savedView, drawer: null };
-  const PAGES = ['overview', 'creators', 'brands', 'campaigns', 'reports', 'inbox', 'team'];
-  const TITLES = { overview: 'Overview', creators: 'Creators and pages', brands: 'Brands', campaigns: 'Campaigns', reports: 'Reports', inbox: 'Inbox', team: 'Team', search: 'Search' };
+  const ui = { page: 'overview', rc: 'all', q: '', f: { creators: 'all', brands: 'all', campaigns: 'all' }, cq: '', csort: 'deadline', cview: savedView, drawer: null };
+  const PAGES = ['overview', 'creators', 'brands', 'campaigns', 'reviews', 'approvals', 'reports', 'inbox', 'team'];
+  const TITLES = { overview: 'Overview', creators: 'Creators and pages', brands: 'Brands', campaigns: 'Campaigns', reviews: 'Internal reviews', approvals: 'Client approvals', reports: 'Reports', inbox: 'Inbox', team: 'Team', search: 'Search' };
 
   async function load() {
     const [w, campaigns] = await Promise.all([api('/api/staff/workspace'), api('/api/staff/campaigns')]);
@@ -122,6 +133,8 @@
     D.pending = D.talents.filter((a) => a.status === 'pending');
     // uploads waiting for the team, and creators who asked for a media kit
     D.toReview = D.campaigns.flatMap((c) => (c.submissions || []).filter((x) => x.state === 'submitted').map((x) => ({ c, s: x })));
+    // sent to a brand and not finished: waiting on them, or their changes not yet forwarded
+    D.clientTodo = D.campaigns.flatMap((c) => (c.submissions || []).filter((x) => x.client && x.state !== 'replaced' && (x.client.status === 'awaiting' || (x.client.status === 'changes' && !x.client.forwardedAt))));
     D.kitAsks = D.talents.filter((a) => a.mediaKitRequestedAt && !(a.talent_id && rosterById.has(a.talent_id)));
   }
   const reach = (r) => (r ? r.socials.reduce((n, s) => n + (s.count || 0), 0) : 0);
@@ -238,6 +251,35 @@
         + (shown.length ? `<div class="cgrid">${cards}</div>` : `<section class="card">${empty('No brand logins here', D.brands.length ? 'Nothing matches this view.' : 'Add a login so a brand can review its campaigns.', 'br')}</section>`);
     },
 
+    reviews() {
+      const all = rvItems();
+      const items = ui.rc === 'all' ? all : all.filter(({ c }) => String(c.id) === ui.rc);
+      const waiting = items.filter(({ s }) => s.state === 'submitted').length;
+      const camps = D.campaigns.filter((c) => (c.submissions || []).some((x) => x.state !== 'replaced'));
+      const sub = !all.length ? 'Everything creators send you shows up here, to check against the brief before it counts.'
+        : waiting ? `${plural(waiting, 'submission')} waiting. Check each one against the brief before it counts.` : 'Nothing waiting. You are all caught up.';
+      const tools = camps.length > 1 ? `<div class="rvtools"><select id="rvc" aria-label="Show submissions for">${[['all', 'All campaigns'], ...camps.map((c) => [String(c.id), `${c.name} · ${c.brandName}`])].map(([k, l]) => `<option value="${esc(k)}" ${ui.rc === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>` : '';
+      if (!all.length) return hello('Internal reviews', sub) + stepper('reviews') + `<div class="card empty-state">${ico('rv')}<b>No submissions yet</b><p>When a creator sends a video, photo or link from their account, it lands here as “Not started”.</p></div>`;
+      return hello('Internal reviews', sub) + stepper('reviews') + tools + `<div class="rvboard">${RV_COLS.map(([k, l, tone]) => {
+        const col = items.filter(({ s }) => rvCol(s) === k);
+        return `<section class="rvcol" aria-label="${l}"><header><span class="dotc ${tone}"></span><b>${l}</b><em>${col.length}</em></header>${col.length ? col.map(rvCard).join('') : '<div class="rvnone">Nothing here</div>'}</section>`;
+      }).join('')}</div>`;
+    },
+    approvals() {
+      const all = clItems();
+      const items = ui.rc === 'all' ? all : all.filter(({ c }) => String(c.id) === ui.rc);
+      const open = items.filter(({ s }) => ['wait', 'late'].includes(clCol(s))).length;
+      const late = items.filter(({ s }) => clCol(s) === 'late').length;
+      const sub = !all.length ? 'Send submissions you approved to the brand from Internal reviews. Their answers are recorded here.'
+        : open ? `${plural(open, 'submission')} waiting on a brand${late ? `, ${late} overdue` : ''}. Answers are recorded when the brand replies in their login.` : 'No brand is keeping you waiting.';
+      const camps = D.campaigns.filter((c) => (c.submissions || []).some((x) => x.client && x.state !== 'replaced'));
+      const tools = camps.length > 1 ? `<div class="rvtools"><select id="rvc" aria-label="Show submissions for">${[['all', 'All campaigns'], ...camps.map((c) => [String(c.id), `${c.name} · ${c.brandName}`])].map(([k, l]) => `<option value="${esc(k)}" ${ui.rc === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>` : '';
+      if (!all.length) return hello('Client approvals', sub) + stepper('approvals') + `<div class="card empty-state">${ico('ca')}<b>Nothing sent to a brand yet</b><p>Approve a submission in Internal reviews, then use “Send to client”. The brand gets an email and answers from their account.</p><button class="btn dk" type="button" data-page="reviews">Go to Internal reviews</button></div>`;
+      return hello('Client approvals', sub) + stepper('approvals') + tools + `<div class="rvboard">${CL_COLS.map(([k, l, tone]) => {
+        const col = items.filter(({ s }) => clCol(s) === k).sort((a, b) => ts(b.s.client.sentAt) - ts(a.s.client.sentAt));
+        return `<section class="rvcol" aria-label="${l}"><header><span class="dotc ${tone}"></span><b>${l}</b><em>${col.length}</em></header>${col.length ? col.map(clCard).join('') : '<div class="rvnone">Nothing here</div>'}</section>`;
+      }).join('')}</div>`;
+    },
     campaigns() {
       const all = D.campaigns;
       const n = (k) => all.filter((c) => k === 'all' || c.status === k).length;
@@ -336,6 +378,8 @@
       ['creators', 'Creators and pages', 'cr', D.pending.length, true],
       ['brands', 'Brands', 'br', D.brands.filter((b) => b.active).length],
       ['campaigns', 'Campaigns', 'cp', D.campaigns.filter((c) => LIVE.includes(c.status)).length],
+      ['reviews', 'Internal reviews', 'rv', D.toReview.length, true],
+      ['approvals', 'Client approvals', 'ca', D.clientTodo.length, true],
       ['reports', 'Reports', 'rp', D.reports.length],
       ['inbox', 'Inbox', 'in', D.messages.filter((m) => ts(m.receivedAt) > seenAt()).length, true],
       ['team', 'Team', 'tm'],
@@ -442,6 +486,7 @@
     const dr = $('#dr');
     if (!dr.classList.contains('open')) lastFocus = document.activeElement;
     dr.innerHTML = html;
+    dr.classList.toggle('wide', !!(ui.drawer && ui.drawer.type === 'review'));
     dr.setAttribute('aria-labelledby', 'drTitle');
     dr.setAttribute('role', 'dialog');
     dr.setAttribute('aria-modal', 'true');
@@ -457,7 +502,11 @@
     dr.classList.remove('open'); dr.setAttribute('aria-hidden', 'true');
     $('#dscrim').classList.remove('on');
     document.body.style.overflow = '';
+    const wasReview = ui.drawer && ui.drawer.type === 'review';
     ui.drawer = null;
+    // the video stops with the panel, and the board shows where the card is now
+    dr.querySelectorAll('video').forEach((v) => v.pause());
+    if (wasReview && (ui.page === 'reviews' || ui.page === 'approvals')) render();
     if (lastFocus && document.contains(lastFocus)) lastFocus.focus();
   }
   function openDrawer(d) {
@@ -466,6 +515,7 @@
     if (d.type === 'creator-add') return creatorAddDrawer(d.roster);
     if (d.type === 'brand') return brandDrawer(d.id, d);
     if (d.type === 'camp') return campDrawer(d.id);
+    if (d.type === 'review') return reviewDrawer(d.id, d.sid);
     if (d.type === 'camp-form') return campFormDrawer(d.id);
     if (d.type === 'report-add') return reportAddDrawer(d);
     if (d.type === 'team-add') return teamAddDrawer();
@@ -1088,7 +1138,266 @@
     await refresh();
   }
 
+  /* ======================= INTERNAL REVIEWS ======================= */
+  // A submission moves left to right: Not started, In review (the checklist
+  // has been touched), Revisions requested (the creator was asked to change
+  // it) and Approved (counts toward their approved posts).
+  const RV_COLS = [['todo', 'Not started', 'n'], ['doing', 'In review', 'b'], ['chg', 'Revisions requested', 'a'], ['ok', 'Approved', 'g']];
+  const rvCol = (x) => (x.state === 'approved' ? 'ok' : x.state === 'changes' ? 'chg' : x.review && x.review.startedAt ? 'doing' : 'todo');
+  const rvItems = () => D.campaigns.flatMap((c) => (c.submissions || []).filter((x) => x.state !== 'replaced').map((s) => ({ c, s }))).sort((a, b) => ts(b.s.at) - ts(a.s.at));
+  const subKind = (x) => (x.kind === 'link' ? 'link' : /^image\//.test(x.mime || '') || /\.(jpe?g|png|gif|webp|heic|heif)$/i.test(x.name) ? 'image' : /pdf/.test(x.mime || '') || /\.pdf$/i.test(x.name) ? 'pdf' : 'video');
+  const KIND_IC = { link: 'ln', image: 'im', pdf: 'fi', video: 'pl' };
+  const version = (c, x) => { let n = 1, id = x.replaces; while (id && n < 50) { n++; const p = (c.submissions || []).find((y) => y.id === id); id = p && p.replaces; } return n; };
+  function rvCard({ c, s: x }) {
+    const who = crInfo({ ref: x.ref, name: x.by });
+    const by = x.review && x.review.startedBy;
+    return `<button type="button" class="rvc" data-act="review-open" data-id="${c.id}" data-s="${esc(x.id)}">
+      <span class="rvt" style="--tc:${avColor(x.name)}">${ico(KIND_IC[subKind(x)])}${version(c, x) > 1 ? `<small>v${version(c, x)}</small>` : ''}</span>
+      <span class="rvx"><b>${esc(x.name)}</b><small>${esc(who.name)}</small><small>${esc(c.name)} · ${esc(ago(x.at))}</small></span>
+      ${by ? av(by, '', 's') : ''}</button>`;
+  }
+  const rvCur = () => {
+    const d = ui.drawer;
+    const c = d && d.type === 'review' ? D.campaigns.find((x) => x.id === d.id) : null;
+    return { c, s: c ? (c.submissions || []).find((x) => x.id === d.sid) : null };
+  };
+  const rvUrls = new Map(); // submission id -> { url, exp }: a signed link for a file kept on the server
+  async function rvFileUrl(c, x) {
+    const hit = rvUrls.get(x.id);
+    if (hit && hit.exp > Date.now()) return hit.url;
+    const r = await api(`/api/staff/campaigns/${c.id}/submissions/${encodeURIComponent(x.id)}/file-link`, { method: 'POST' });
+    const url = `${API}${r.url}`;
+    rvUrls.set(x.id, { url, exp: Date.now() + 10 * 60 * 1000 });
+    return url;
+  }
+  // Stage 2: what the brand has done with a submission we sent them
+  const CL_COLS = [['wait', 'Awaiting client', 'b'], ['late', 'Overdue', 'r'], ['chg', 'Changes requested', 'a'], ['ok', 'Client approved', 'g']];
+  const OVERDUE_MS = 3 * DAY;
+  const clCol = (x) => {
+    const cl = x.client;
+    if (!cl) return null;
+    if (cl.status === 'approved') return 'ok';
+    if (cl.status === 'changes') return 'chg';
+    return Date.now() - ts(cl.sentAt) > OVERDUE_MS ? 'late' : 'wait';
+  };
+  const clItems = () => rvItems().filter(({ s }) => s.client);
+  const brandWho = (c) => c.approver || c.brandName || 'the brand';
+  const stepper = (on) => `<div class="rvsteps">${[['reviews', '1', 'Internal review', 'Staff watch, check the brief, finish the checklist'], ['approvals', '2', 'Client approval', 'The brand approves it or asks for changes']].map(([p, n, t, d], i) => `${i ? `<span class="rvarrow">${ico('ar')}</span>` : ''}<button type="button" class="${on === p ? 'on' : ''}" data-page="${p}"><i>${n}</i><span><b>${t}</b><small>${d}</small></span></button>`).join('')}</div>`;
+  function clCard({ c, s: x }) {
+    const who = crInfo({ ref: x.ref, name: x.by });
+    const late = clCol(x) === 'late';
+    return `<button type="button" class="rvc" data-act="client-open" data-id="${c.id}" data-s="${esc(x.id)}">
+      <span class="rvt" style="--tc:${avColor(x.name)}">${ico(KIND_IC[subKind(x)])}${version(c, x) > 1 ? `<small>v${version(c, x)}</small>` : ''}</span>
+      <span class="rvx"><b>${esc(x.name)}</b><small>${esc(who.name)}</small><small>${esc(c.brandName)} · ${esc(ago(x.client.sentAt))}</small></span>
+      ${late ? `<span class="rvwarn" title="Waiting more than 3 days">${ico('wa')}</span>` : ''}</button>`;
+  }
+  function reviewDrawer(cid, sid) {
+    const c = D.campaigns.find((x) => x.id === cid);
+    const x = c && (c.submissions || []).find((y) => y.id === sid);
+    if (!x || x.state === 'replaced') { closeDrawer(); return; }
+    const mode = ui.drawer.mode === 'client' && x.client ? 'client' : 'internal';
+    ui.drawer.mode = mode;
+    const kind = subKind(x), who = crInfo({ ref: x.ref, name: x.by });
+    const r = x.review || { checked: [], comments: [] };
+    const checks = c.reviewChecks || [];
+    const cl = x.client || null;
+    const col = rvCol(x), colName = RV_COLS.find((k) => k[0] === col);
+    const ccol = cl ? CL_COLS.find((k) => k[0] === clCol(x)) : null;
+    const tab = ui.drawer.tab || 'review';
+    const link = safeUrl(x.link);
+    // what sits beside the checklist: the video, photo, or a link to it
+    let media, actions = '';
+    if (x.kind === 'link') {
+      let host = ''; try { host = new URL(x.link).hostname.replace(/^www\./, ''); } catch (e) { /* not a link */ }
+      media = `<div class="rvm card-like">${ico('ln')}<b>${esc(host || 'Link')}</b><p>A link to ${esc(who.name)}’s post or video. It opens in a new tab.</p></div>`;
+      actions = link ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener">${ico('ext')}Open link</a>` : '';
+    } else if (x.fileKey) {
+      media = `<div class="rvm" id="rvMedia"><p class="rvwait">Loading…</p></div>`;
+      actions = `<button class="btn" type="button" data-act="sub-file" data-dl="1" data-id="${c.id}" data-s="${esc(x.id)}">${ico('dn')}Download</button>`;
+    } else if (x.fileId) {
+      media = `<div class="rvm"><iframe src="https://drive.google.com/file/d/${encodeURIComponent(x.fileId)}/preview" allow="autoplay" title="Preview of ${esc(x.name)}"></iframe></div>`;
+      actions = link ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener">${ico('dr')}Open in Drive</a>` : '';
+    } else media = `<div class="rvm card-like">${ico('fi')}<b>${esc(x.name)}</b><p>This file is no longer here.</p></div>`;
+
+    const done = checks.filter((t) => r.checked.includes(t)).length;
+    const all = done === checks.length;
+    const decided = x.state === 'approved';
+    const passed = `<div class="rvban g"><b>Passed internal review</b><small>${done === checks.length ? `All ${checks.length} checklist items met` : `${done} of ${checks.length} checklist items ticked`}${x.reviewedBy ? ` · reviewed by ${esc(x.reviewedBy)}` : ''} · ${esc(ago(x.reviewedAt))}</small></div>`;
+    const comments = (r.comments || []);
+    const cm = (m) => `<li>${av(m.by, '', 's')}<div><b>${esc(m.by)}</b> <small>${esc(ago(m.at))}</small><p>${esc(m.text)}</p></div></li>`;
+    const commentsHtml = `<h3 class="rvh2">Comments <small>Only your team sees these</small></h3>
+          <ul class="rvcm" id="rvCms">${comments.map(cm).join('')}</ul>
+          <div class="rvnew"><textarea id="rvCm" rows="2" maxlength="1000" placeholder="Add a comment for the team…" aria-label="Add a comment"></textarea><button class="btn sm" type="button" data-act="rv-comment">Post</button></div>`;
+
+    // ---- the Review tab
+    let review;
+    if (mode === 'client') {
+      const approver = brandWho(c);
+      let box;
+      if (cl.status === 'awaiting') {
+        box = `<div class="clbox"><div class="clhd"><h3>Waiting on ${esc(approver)}</h3><span class="ch ${cl.viewedAt ? 'b' : ''}">${ico('ey')}${cl.viewedAt ? `Viewed ${esc(ago(cl.viewedAt))}` : 'Not opened yet'}</span></div>
+          <p class="clsub">Sent ${esc(date(cl.sentAt))}${cl.reminders ? ` · reminded ${plural(cl.reminders, 'time')}` : ''}${D.emailOn ? ' · Auto-reminder every 48h' : ''}</p>
+          <div class="clact"><button class="btn" type="button" data-act="cl-remind">${ico('ck')}Send reminder now</button><button class="btn" type="button" data-act="cl-approve">${ico('ok')}Record approval</button><button class="btn" type="button" data-act="cl-changes">${ico('cm')}Record changes</button></div>
+          <div class="clrec" id="clRec" hidden><label for="clNote">What did the brand ask for?</label><textarea id="clNote" rows="3" maxlength="1000" placeholder="Paste or summarise their note…"></textarea><div class="clact"><button class="btn dk" type="button" data-act="cl-changes-save">Record changes</button><button class="btn" type="button" data-act="cl-changes-cancel">Cancel</button></div></div>
+          <p class="clhint">Recording is for when the brand answered you by email or message. If they answer in their account, it is recorded for you.</p></div>`;
+      } else if (cl.status === 'changes') {
+        box = `<div class="clbox a"><h3>${esc(cl.decidedBy || approver)} requested changes</h3>${cl.note ? `<p class="clq">“${esc(cl.note)}”</p>` : ''}
+          ${cl.forwardedAt ? `<p class="clsub">Forwarded to ${esc(firstName(who.name) || 'the creator')} ${esc(ago(cl.forwardedAt))}${cl.forwardedBy ? ` by ${esc(cl.forwardedBy)}` : ''}. They can send a new version.</p>`
+            : `<div class="clact"><button class="btn dk" type="button" data-act="cl-forward">${ico('un')}Forward to creator</button></div><p class="clhint">${esc(firstName(who.name) || 'The creator')} gets the note and can send a new version.</p>`}</div>`;
+      } else {
+        box = `<div class="clbox g"><h3>Approved by ${esc(cl.decidedBy || approver)}</h3><p class="clsub">${esc(date(cl.decidedAt))} · Ready to post${D.emailOn ? '. The creator has been told.' : '.'}</p>${cl.note ? `<p class="clq">“${esc(cl.note)}”</p>` : ''}</div>`;
+      }
+      review = `${passed}${box}${commentsHtml}`;
+    } else {
+      const banner = x.state === 'changes' ? `<div class="rvban a"><b>You asked for changes ${esc(ago(x.reviewedAt))}</b>${x.note ? `<p>${esc(x.note)}</p>` : ''}<small>${esc(firstName(who.name) || 'They')} gets the note and can send a new version.</small></div>` : decided ? passed : '';
+      const stage2 = decided ? (cl
+        ? `<div class="clbox ${ccol[2]}"><div class="clhd"><h3>${esc(ccol[1])}</h3><button class="btn sm" type="button" data-act="client-open" data-id="${c.id}" data-s="${esc(x.id)}">Open in Client approvals</button></div><p class="clsub">Sent to ${esc(brandWho(c))} ${esc(ago(cl.sentAt))}</p></div>`
+        : `<div class="clbox"><h3>Ready for the brand</h3><p class="clsub">Send it to ${esc(brandWho(c))} to approve or ask for changes. Brand logins on this campaign get an email.</p><div class="clact"><button class="btn dk" type="button" data-act="cl-send">${ico('ar')}Send to client</button></div></div>`) : '';
+      review = `${banner}${stage2}
+          <div class="rvh"><h3>Internal review checklist</h3><span id="rvProg">${done}/${checks.length} complete</span></div>
+          <ul class="rvck">${checks.map((t, i) => `<li><label><input type="checkbox" data-i="${i}" ${r.checked.includes(t) ? 'checked' : ''}><span>${esc(t)}</span></label></li>`).join('')}</ul>
+          <div class="fl"><textarea id="rvNote" rows="3" maxlength="1000" placeholder="Notes for the creator (sent with revision requests)…" aria-label="Notes for the creator">${x.state === 'changes' ? esc(x.note || '') : ''}</textarea></div>
+          <div class="rvact">
+            ${decided ? `<button class="btn" type="button" data-act="rv-undo">${ico('un')}Undo approval</button>` : `<button class="btn ok" type="button" id="rvOk" data-act="rv-approve" ${all ? '' : 'disabled'}>${ico('ok')}Approve internally</button>`}
+            <button class="btn" type="button" data-act="rv-changes">${ico('un')}Request revisions</button>
+          </div>
+          <p class="rvhint" id="rvHint">${decided ? (cl ? 'Taking the approval back also pulls it back from the brand.' : '') : all ? 'Everything is checked. Ready to approve.' : 'Complete the checklist to approve.'}</p>
+          ${commentsHtml}`;
+    }
+    const brief = (t) => (t.length > 120 ? t.slice(0, 117) + '…' : t);
+    const events = [
+      { t: x.at, h: `<b>${esc(who.name)}</b> sent ${x.kind === 'link' ? 'a link' : 'a file'}${version(c, x) > 1 ? ` (version ${version(c, x)})` : ''}` },
+      r.startedAt ? { t: r.startedAt, h: `<b>${esc(r.startedBy || 'Someone')}</b> started the review` } : null,
+      ...comments.map((m) => ({ t: m.at, h: `<b>${esc(m.by)}</b> commented: “${esc(brief(m.text))}”` })),
+      x.reviewedAt && x.state === 'approved' ? { t: x.reviewedAt, h: `<b>${esc(x.reviewedBy || 'Someone')}</b> approved it internally` } : null,
+      x.reviewedAt && x.state === 'changes' && !(cl && cl.forwardedAt) ? { t: x.reviewedAt, h: `<b>${esc(x.reviewedBy || 'Someone')}</b> asked for changes${x.note ? `: “${esc(brief(x.note))}”` : ''}` } : null,
+      cl ? { t: cl.sentAt, h: `<b>${esc(cl.sentBy || 'Someone')}</b> sent it to ${esc(brandWho(c))}` } : null,
+      cl && cl.viewedAt ? { t: cl.viewedAt, h: `${esc(brandWho(c))} opened it` } : null,
+      cl && cl.remindedAt ? { t: cl.remindedAt, h: `Reminder sent (${plural(cl.reminders || 1, 'reminder')} so far)` } : null,
+      cl && cl.decidedAt ? { t: cl.decidedAt, h: cl.status === 'approved' ? `<b>${esc(cl.decidedBy)}</b> approved it` : `<b>${esc(cl.decidedBy)}</b> asked for changes${cl.note ? `: “${esc(brief(cl.note))}”` : ''}` } : null,
+      cl && cl.forwardedAt ? { t: cl.forwardedAt, h: `<b>${esc(cl.forwardedBy || 'Someone')}</b> forwarded the changes to ${esc(firstName(who.name) || 'the creator')}` } : null,
+    ].filter(Boolean).sort((a, b) => ts(b.t) - ts(a.t));
+    const tabs = [['review', 'Review'], ['details', 'Details'], ['activity', 'Activity', events.length]];
+    const chip2 = cl ? `<span class="ch ${ccol[2]}" id="clChip">${esc(ccol[1])}</span>` : `<span class="ch" id="clChip">Not sent</span>`;
+    const body = `<div class="rvwrap">
+      <div class="rvl">${media}${actions ? `<div class="rvbtns">${actions}</div>` : ''}</div>
+      <div class="rvr">
+        <div class="rvst"><div><small>Stage 1 · Internal review</small><span class="ch ${colName[2] === 'n' ? '' : colName[2]}" id="rvChip">${esc(colName[1])}</span></div><div><small>Stage 2 · Client approval</small>${chip2}</div></div>
+        <div class="rvtabs" role="tablist">${tabs.map(([k, l, n]) => `<button type="button" role="tab" data-act="rv-tab" data-k="${k}" aria-selected="${tab === k}" class="${tab === k ? 'on' : ''}">${l}${n ? `<em>${n}</em>` : ''}</button>`).join('')}</div>
+        <div class="rvp" data-p="review" ${tab === 'review' ? '' : 'hidden'}>${review}</div>
+        <div class="rvp" data-p="details" ${tab === 'details' ? '' : 'hidden'}><dl class="facts">
+          <dt>Creator</dt><dd>${esc(who.name)}</dd>
+          <dt>Campaign</dt><dd><button type="button" class="nm" data-camp="${c.id}">${esc(c.name)}</button></dd>
+          <dt>Brand</dt><dd>${esc(c.brandName)}${c.approver ? ` · approver ${esc(c.approver)}` : ''}</dd>
+          <dt>Sent</dt><dd>${esc(date(x.at))} · ${esc(ago(x.at))}</dd>
+          <dt>Type</dt><dd>${x.kind === 'link' ? 'Link' : `${kind === 'video' ? 'Video' : kind === 'image' ? 'Photo' : 'PDF'} · ${esc(fmtSize(x.size || 0))}`}</dd>
+          <dt>Version</dt><dd>${version(c, x)}</dd>
+          ${x.kind === 'link' && link ? `<dt>Link</dt><dd><a href="${esc(link)}" target="_blank" rel="noopener">${esc(x.link)}</a></dd>` : ''}
+          ${x.creatorNote ? `<dt>Their note</dt><dd>${esc(x.creatorNote)}</dd>` : ''}
+          ${cl ? `<dt>Sent to client</dt><dd>${esc(date(cl.sentAt))}${cl.viewedAt ? ` · opened ${esc(ago(cl.viewedAt))}` : ''}</dd>` : ''}
+          ${c.deadline ? `<dt>Due</dt><dd>${esc(date(c.deadline))}</dd>` : ''}
+          ${c.pay ? `<dt>Pay per post</dt><dd>${esc(money(c.pay))}</dd>` : ''}
+        </dl></div>
+        <div class="rvp" data-p="activity" ${tab === 'activity' ? '' : 'hidden'}><ol class="rvlog">${events.map((e) => `<li><span>${e.h}</span><small>${esc(ago(e.t))}</small></li>`).join('')}</ol></div>
+      </div></div>`;
+    showDrawer(drawerHtml(esc(x.name), `${esc(c.brandName)} · ${esc(c.name)} · Version ${version(c, x)}`, body, ''));
+    // a file kept on the server plays here, with a link that works for a few minutes
+    if (x.fileKey) {
+      rvFileUrl(c, x).then((url) => {
+        const box = $('#rvMedia');
+        if (!box || ui.drawer.sid !== x.id) return;
+        box.innerHTML = kind === 'image' ? `<img src="${esc(url)}" alt="${esc(x.name)}">`
+          : kind === 'pdf' ? `<div class="card-like">${ico('fi')}<b>${esc(x.name)}</b><p>PDFs open in a new tab.</p><a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Open PDF</a></div>`
+          : `<video controls playsinline preload="metadata" src="${esc(url)}"></video>`;
+      }).catch((e) => { const box = $('#rvMedia'); if (box) box.innerHTML = `<p class="rvwait">${esc(e.message || 'Could not load the file.')}</p>`; });
+    }
+  }
+  // ticking the checklist saves as you go, without redrawing (so a playing video keeps playing)
+  let rvQueue = Promise.resolve();
+  function rvSync() {
+    const { c, s: x } = rvCur();
+    if (!x) return;
+    const r = x.review || { checked: [] }, checks = c.reviewChecks || [];
+    const done = checks.filter((t) => r.checked.includes(t)).length;
+    $('#rvProg').textContent = `${done}/${checks.length} complete`;
+    const ok = $('#rvOk');
+    if (ok) ok.disabled = done !== checks.length;
+    const hint = $('#rvHint');
+    if (hint && x.state !== 'approved') hint.textContent = done === checks.length ? 'Everything is checked. Ready to approve.' : 'Complete the checklist to approve.';
+    const chip = $('#rvChip');
+    if (chip) { const col = RV_COLS.find((k) => k[0] === rvCol(x)); chip.textContent = col[1]; chip.className = `ch ${col[2] === 'n' ? '' : col[2]}`; }
+  }
+  function rvTick() {
+    const { c, s: x } = rvCur();
+    if (!x) return;
+    const checks = c.reviewChecks || [];
+    const checked = [...document.querySelectorAll('.rvck input')].filter((i) => i.checked).map((i) => checks[Number(i.dataset.i)]);
+    x.review = x.review || { checked: [], comments: [], startedAt: null, startedBy: '' };
+    x.review.checked = checked;
+    if (!x.review.startedAt) { x.review.startedAt = new Date().toISOString(); x.review.startedBy = D.me; }
+    rvSync();
+    rvQueue = rvQueue.then(() => api(`/api/staff/campaigns/${c.id}/submissions/${encodeURIComponent(x.id)}/review`, { method: 'POST', body: { checked } })).catch((e) => toast(e.message || 'Could not save the checklist.', true));
+  }
+  // send / remind / record / forward on the brand's side, then redraw the panel to show where it is now
+  async function clientAct(t, body, done, mode) {
+    const { c, s: x } = rvCur();
+    if (!x) return;
+    await busy(t, async () => {
+      const r = await api(`/api/staff/campaigns/${c.id}/submissions/${encodeURIComponent(x.id)}/client`, { method: 'POST', body });
+      await refresh();
+      if (mode) ui.drawer.mode = mode;
+      reviewDrawer(c.id, x.id);
+      toast(r.noLogin ? 'Sent, but no brand login is on this campaign yet. Add one, or record their answer yourself.' : done);
+    });
+  }
+  async function rvDecide(t, body, done) {
+    const { c, s: x } = rvCur();
+    if (!x) return;
+    await busy(t, async () => {
+      await api(`/api/staff/campaigns/${c.id}/submissions/${encodeURIComponent(x.id)}`, { method: 'POST', body });
+      closeDrawer(); toast(done);
+      await refresh();
+    });
+  }
+
   const ACT = {
+    'review-open'(t) { openDrawer({ type: 'review', id: Number(t.dataset.id), sid: t.dataset.s, tab: 'review', mode: 'internal' }); },
+    'client-open'(t) { openDrawer({ type: 'review', id: Number(t.dataset.id), sid: t.dataset.s, tab: 'review', mode: 'client' }); },
+    'cl-send'(t) { return clientAct(t, { action: 'send' }, 'Sent to the brand.', 'client'); },
+    'cl-remind'(t) { return clientAct(t, { action: 'remind' }, 'Reminder sent.'); },
+    'cl-approve'(t) { if (!confirm('Record that the brand approved this? Use this when they said yes by email or message.')) return; return clientAct(t, { action: 'approve' }, 'Recorded. The brand approved it.'); },
+    'cl-changes'() { $('#clRec').hidden = false; $('#clNote').focus(); },
+    'cl-changes-cancel'() { $('#clRec').hidden = true; },
+    'cl-changes-save'(t) {
+      const note = $('#clNote').value.trim();
+      if (!note) { toast('Add what the brand asked for.', true); $('#clNote').focus(); return; }
+      return clientAct(t, { action: 'changes', note }, 'Recorded. You can forward it to the creator.');
+    },
+    'cl-forward'(t) { return clientAct(t, { action: 'forward' }, 'Forwarded. They can send a new version.'); },
+    'rv-tab'(t) {
+      ui.drawer.tab = t.dataset.k;
+      document.querySelectorAll('.rvtabs button').forEach((b) => { const on = b === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
+      document.querySelectorAll('.rvp').forEach((p) => { p.hidden = p.dataset.p !== t.dataset.k; });
+    },
+    'rv-approve'(t) { return rvDecide(t, { state: 'approved', fromReview: true }, 'Approved. It counts toward their approved posts.'); },
+    'rv-undo'(t) { return rvDecide(t, { state: 'submitted' }, 'Approval taken back'); },
+    'rv-changes'(t) {
+      const note = $('#rvNote').value.trim();
+      if (!note) { toast('Tell them what to change in the note first.', true); $('#rvNote').focus(); return; }
+      return rvDecide(t, { state: 'changes', note }, 'Sent. They can upload a new version.');
+    },
+    async 'rv-comment'(t) {
+      const { c, s: x } = rvCur();
+      const box = $('#rvCm'), text = box.value.trim();
+      if (!x || !text) { box.focus(); return; }
+      await busy(t, async () => {
+        const r = await api(`/api/staff/campaigns/${c.id}/submissions/${encodeURIComponent(x.id)}/review`, { method: 'POST', body: { comment: text } });
+        x.review = r.review;
+        const m = r.review.comments[r.review.comments.length - 1];
+        $('#rvCms').insertAdjacentHTML('beforeend', `<li>${av(m.by, '', 's')}<div><b>${esc(m.by)}</b> <small>${esc(ago(m.at))}</small><p>${esc(m.text)}</p></div></li>`);
+        box.value = ''; rvSync();
+      });
+    },
     async approve(t) { await busy(t, () => setStatus(t.dataset.id, 'approved')); },
     async decline(t) {
       const a = D.talents.find((x) => x.id === Number(t.dataset.id));
@@ -1331,6 +1640,13 @@
     if (t.dataset.camp) { closeBell(); openDrawer({ type: 'camp', id: Number(t.dataset.camp), live: true }); return; }
     if (t.dataset.page) { go(t.dataset.page); return; }
     if (t.dataset.open) { closeBell(); openDrawer({ type: 'creator', key: t.dataset.open, live: true }); }
+  });
+
+  // the Internal reviews campaign filter, and the review checklist
+  document.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.id === 'rvc') { ui.rc = t.value; render(); return; }
+    if (t.matches && t.matches('.rvck input')) rvTick();
   });
 
   document.addEventListener('keydown', (e) => {

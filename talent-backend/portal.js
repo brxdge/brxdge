@@ -214,6 +214,11 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
         id: c.id, name: c.name, brandName: c.brandName, brandLogo: logo, approver: c.approver, deadline: c.deadline,
         deliverables: c.deliverables, platforms: jsonList(c.platforms), brief: c.brief, requirements: jsonList(c.requirements),
         status: c.status, creators, reviews: reviews.slice(-10),
+        content: jsonList(c.submissions).filter((x) => x.client && x.state !== 'replaced').map((x) => ({
+          id: x.id, name: x.name, kind: x.kind || 'file', link: x.kind === 'link' ? x.link : '', by: x.by, size: x.size || 0,
+          sentAt: x.client.sentAt, status: x.client.status, note: x.client.note || '', decidedAt: x.client.decidedAt || null,
+          decidedBy: x.client.decidedBy || '', mine: x.client.brandId === a.id, viewed: !!x.client.viewedAt,
+        })).sort((m, n) => String(n.sentAt).localeCompare(String(m.sentAt))),
         report: rep && rep.slug ? { id: rep.id, slug: rep.slug, passcode: rep.passcode, title: rep.title || rep.brandName } : null,
         createdAt: c.createdAt, updatedAt: c.updatedAt,
       };
@@ -576,6 +581,139 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
     res.json(brandPublic(q.brandById.get(a.id)));
   });
 
+  // ---- client approval: stage 2, after the team's own review ----
+  // Staff send a submission they approved to the brand logins on the campaign.
+  // The brand approves it or asks for changes from their account; staff can
+  // also record an answer the brand gave some other way, remind them, and
+  // forward changes the brand asked for to the creator.
+  // submission.client = { status: 'awaiting' | 'approved' | 'changes', sentAt, sentBy,
+  //   viewedAt, remindedAt, reminders, decidedAt, decidedBy, brandId, note, forwardedAt }
+  const SITE = process.env.PUBLIC_URL || 'https://brxdge.ca';
+  const REMIND_EVERY = 48 * 3600 * 1000, MAX_AUTO_REMINDERS = 5;
+  const mail = (to, subject, text) => { if (sendEmail && to) sendEmail({ to, subject, text }).catch((e) => console.error('portal email failed:', e.message)); };
+  const brandLogins = (campaignId) => db.prepare(`SELECT * FROM brand_accounts`).all().filter((b) => campaignIdsOf(b).includes(Number(campaignId)));
+  const accountForRef = (ref) => {
+    ref = String(ref || '');
+    if (ref.startsWith('a:')) return q.talentById.get(Number(ref.slice(2)));
+    if (ref.startsWith('r:')) return db.prepare(`SELECT * FROM talent_accounts WHERE talent_id = ?`).get(ref.slice(2));
+    return null;
+  };
+  const firstOf = (n) => String(n || '').trim().split(/\s+/)[0] || 'there';
+  function mailBrands(c, subject, lines) {
+    brandLogins(c.id).forEach((b) => mail(b.email, subject, `Hi ${firstOf(b.contactName || b.brandName)},\n\n${lines}\n\nSign in to review: ${SITE}/signin/brand\n\nBRXDGE`));
+  }
+  function mailCreator(ref, subject, lines) {
+    const a = accountForRef(ref);
+    if (a) mail(a.email, subject, `Hi ${firstOf(a.name)},\n\n${lines}\n\nSign in to your account: ${SITE}/signin/talent\n\nBRXDGE`);
+  }
+  const saveSubs = (c, subs, creators) => db.prepare(`UPDATE workspace_campaigns SET ${creators ? 'creators = ?, ' : ''}submissions = ?, updatedAt = ? WHERE id = ?`).run(...(creators ? [JSON.stringify(creators)] : []), JSON.stringify(subs), nowIso(), c.id);
+
+  app.post('/api/staff/campaigns/:id/submissions/:sid/client', requireAuth, (req, res) => {
+    const c = db.prepare(`SELECT id, name, brandName, approver, creators, submissions FROM workspace_campaigns WHERE id = ?`).get(Number(req.params.id));
+    if (!c) return res.status(404).json({ error: 'That campaign no longer exists.' });
+    const subs = jsonList(c.submissions);
+    const x = subs.find((y) => y.id === req.params.sid);
+    if (!x || x.state === 'replaced') return res.status(404).json({ error: 'That submission is no longer on this campaign.' });
+    const b = req.body || {};
+    const by = req.session.username || '';
+    const at = nowIso();
+    const note = clean(b.note, 1000);
+    const cl = x.client;
+    const out = {};
+    if (b.action === 'send') {
+      if (x.state !== 'approved') return res.status(400).json({ error: 'Approve it in Internal reviews before sending it to the brand.' });
+      if (cl) return res.status(400).json({ error: 'It was already sent to the brand.' });
+      x.client = { status: 'awaiting', sentAt: at, sentBy: by, viewedAt: null, remindedAt: null, reminders: 0 };
+      out.noLogin = !brandLogins(c.id).length;
+      mailBrands(c, `Content ready for your review: ${c.name}`, `BRXDGE has new content ready for your review on the ${c.name} campaign: ${x.name}.\n\nApprove it, or ask for changes, from your account.`);
+    } else if (!cl) {
+      return res.status(400).json({ error: 'Send it to the brand first.' });
+    } else if (b.action === 'remind') {
+      if (cl.status !== 'awaiting') return res.status(400).json({ error: 'The brand already answered.' });
+      cl.remindedAt = at; cl.reminders = (cl.reminders || 0) + 1;
+      mailBrands(c, `Reminder: content waiting for your review: ${c.name}`, `${x.name} is still waiting for your review on the ${c.name} campaign. It takes a minute to approve it or ask for changes.`);
+      out.noLogin = !brandLogins(c.id).length;
+    } else if (b.action === 'approve' || b.action === 'changes') {
+      if (cl.status !== 'awaiting') return res.status(400).json({ error: 'The brand already answered.' });
+      if (b.action === 'changes' && !note) return res.status(400).json({ error: 'Add what the brand wants changed.', field: 'note' });
+      Object.assign(cl, { status: b.action === 'approve' ? 'approved' : 'changes', decidedAt: at, decidedBy: `${c.approver || c.brandName || 'The brand'} (recorded by ${by})`, brandId: null, note: b.action === 'changes' ? note : '' });
+      if (b.action === 'approve') mailCreator(x.ref, `Approved by the brand: ${c.name}`, `${c.brandName || 'The brand'} approved ${x.name} for the ${c.name} campaign. It is ready to post.`);
+    } else if (b.action === 'forward') {
+      if (cl.status !== 'changes' || cl.forwardedAt) return res.status(400).json({ error: 'There is nothing to forward.' });
+      const creators = jsonList(c.creators);
+      const me = creators.find((y) => y.ref === x.ref);
+      if (me && x.state === 'approved') { me.approved = Math.max(0, (me.approved || 0) - 1); me.progressAt = at; }
+      Object.assign(x, { state: 'changes', note: cl.note, reviewedBy: by, reviewedAt: at });
+      cl.forwardedAt = at; cl.forwardedBy = by;
+      mailCreator(x.ref, `Changes asked on your content: ${c.name}`, `${c.brandName || 'The brand'} asked for changes on ${x.name} for the ${c.name} campaign:\n\n${cl.note}\n\nSend a new version from your account.`);
+      saveSubs(c, subs, creators);
+      return res.json({ ok: true });
+    } else return res.status(400).json({ error: 'Choose what to do.' });
+    saveSubs(c, subs);
+    res.json({ ok: true, ...out });
+  });
+
+  // reminders every 48 hours while a brand has not answered (up to 5)
+  setInterval(() => {
+    try {
+      db.prepare(`SELECT id, name, brandName, submissions FROM workspace_campaigns WHERE submissions LIKE '%"awaiting"%'`).all().forEach((c) => {
+        const subs = jsonList(c.submissions);
+        let changed = false;
+        subs.forEach((x) => {
+          const cl = x.client;
+          if (!cl || cl.status !== 'awaiting' || x.state === 'replaced' || (cl.reminders || 0) >= MAX_AUTO_REMINDERS) return;
+          if (Date.now() - new Date(cl.remindedAt || cl.sentAt).getTime() < REMIND_EVERY) return;
+          cl.remindedAt = nowIso(); cl.reminders = (cl.reminders || 0) + 1; changed = true;
+          mailBrands(c, `Reminder: content waiting for your review: ${c.name}`, `${x.name} is still waiting for your review on the ${c.name} campaign. It takes a minute to approve it or ask for changes.`);
+        });
+        if (changed) db.prepare(`UPDATE workspace_campaigns SET submissions = ? WHERE id = ?`).run(JSON.stringify(subs), c.id);
+      });
+    } catch (e) { console.error('client reminders failed:', e.message); }
+  }, 60 * 60 * 1000).unref();
+
+  // The brand opens what was sent (this marks it as viewed) and answers it.
+  function brandContent(req, res) {
+    const id = Number(req.params.id);
+    const c = campaignIdsOf(req.account).includes(id) ? db.prepare(`SELECT id, name, brandName, creators, submissions FROM workspace_campaigns WHERE id = ?`).get(id) : null;
+    if (!c) { res.status(404).json({ error: 'This campaign isn\'t shared with you anymore.' }); return null; }
+    const subs = jsonList(c.submissions);
+    const x = subs.find((y) => y.id === req.params.sid && y.client && y.state !== 'replaced');
+    if (!x) { res.status(404).json({ error: 'That content isn\'t here anymore.' }); return null; }
+    return { c, subs, x };
+  }
+  app.post('/api/brand/campaigns/:id/content/:sid/view', requirePortal('brand'), (req, res) => {
+    const t = brandContent(req, res);
+    if (!t) return;
+    if (!t.x.client.viewedAt) { t.x.client.viewedAt = nowIso(); t.x.client.viewedBy = req.account.contactName || req.account.brandName; saveSubs(t.c, t.subs); }
+    const out = { name: t.x.name, kind: t.x.kind || 'file', link: t.x.kind === 'link' ? t.x.link : '', mime: t.x.mime || '', note: t.x.creatorNote || '' };
+    if (t.x.fileKey) {
+      const exp = Date.now() + 15 * 60 * 1000;
+      out.url = `/api/submission-file/${t.c.id}/${encodeURIComponent(t.x.id)}?exp=${exp}&sig=${fileSig(t.c.id, t.x.id, exp)}`;
+      out.type = files.typeOf(t.x.fileKey);
+    } else if (t.x.fileId) out.driveId = t.x.fileId;
+    res.json(out);
+  });
+  app.post('/api/brand/campaigns/:id/content/:sid/review', requirePortal('brand'), (req, res) => {
+    if (limited(req, 'review', 60, 15 * 60 * 1000)) return res.status(429).json({ error: 'Too many answers in a row. Try again in a few minutes.' });
+    const t = brandContent(req, res);
+    if (!t) return;
+    const cl = t.x.client;
+    if (cl.status !== 'awaiting') return res.status(400).json({ error: 'You already answered this one.' });
+    const b = req.body || {};
+    if (!REVIEW_STATES.includes(b.state)) return res.status(400).json({ error: 'Choose Approve or Ask for changes.' });
+    const note = clean(b.note, 1000);
+    if (b.state === 'changes' && !note) return res.status(400).json({ error: 'Tell the team what to change.', field: 'note' });
+    const a = req.account, by = a.contactName || a.brandName;
+    Object.assign(cl, { status: b.state, decidedAt: nowIso(), decidedBy: by, brandId: a.id, note: b.state === 'changes' ? note : '', viewedAt: cl.viewedAt || nowIso() });
+    saveSubs(t.c, t.subs);
+    if (b.state === 'approved') mailCreator(t.x.ref, `Approved by the brand: ${t.c.name}`, `${a.brandName} approved ${t.x.name} for the ${t.c.name} campaign. It is ready to post.`);
+    notifyStaff(
+      b.state === 'approved' ? `${a.brandName} approved content for ${t.c.name}` : `${a.brandName} asked for changes on content for ${t.c.name}`,
+      `${by} (${a.email}) from ${a.brandName} ${b.state === 'approved' ? 'approved' : 'asked for changes on'} ${t.x.name} for the ${t.c.name} campaign.${note ? `\n\nTheir note:\n${note}` : ''}\n\nOpen it in the Campaign Workspace under Client approvals: ${SITE}/staff`
+    );
+    res.json(brandPublic(q.brandById.get(a.id)));
+  });
+
   // ======================= SIGNED-IN: BOTH =======================
   function changePassword(kind) {
     return (req, res) => {
@@ -617,7 +755,7 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
     }));
     const team = db.prepare(`SELECT username, createdAt FROM managers ORDER BY createdAt ASC`).all();
     const messages = db.prepare(`SELECT id, name, email, message, talent, receivedAt FROM messages ORDER BY id DESC LIMIT 200`).all();
-    res.json({ me: req.session.username, talents, brands, reports, roster, team, messages, driveEnabled: drive.enabled() });
+    res.json({ me: req.session.username, talents, brands, reports, roster, team, messages, driveEnabled: drive.enabled(), emailOn: !!sendEmail });
   });
 
   // A roster profile can be linked to one talent login at most.
