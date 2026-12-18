@@ -366,12 +366,11 @@
       const sub = !every.length ? 'Every video, photo and link creators send shows up here.' : 'Every video, photo and link from creators, with where it is in internal review and with the brand.';
       if (!every.length) return hello('Content submissions', sub) + `<div class="card empty-state">${ico('pl')}<b>No submissions yet</b><p>When a creator sends a video, photo or link from their account, it lands here.</p></div>`;
       return hello('Content submissions', sub, `<button class="btn" type="button" data-act="ct-export">${ico('dn')} Export</button>`)
-        + `<div class="ctools"><label class="csrch">${ico('sr')}<input id="ctq" type="search" placeholder="Search title, creator, campaign" aria-label="Search submissions" autocomplete="off" value="${esc(t.q)}"></label>`
+        + `<div class="ctbar"><label class="csrch">${ico('sr')}<input id="ctq" type="search" placeholder="Search title, creator, campaign" aria-label="Search submissions" autocomplete="off" value="${esc(t.q)}"></label>`
         + sel('ctc', 'Campaign', [['all', 'All campaigns'], ...camps.map((c) => [String(c.id), `${c.name} · ${c.brandName}`])], t.camp)
         + sel('cti', 'Internal review', [['any', 'Internal: any'], ...RV_COLS.map(([k, l]) => [k, `Internal: ${l}`])], t.int)
         + sel('ctl', 'Client approval', [['any', 'Client: any'], ['none', 'Client: Not sent'], ...CL_COLS.map(([k, l]) => [k, `Client: ${l}`])], t.cli)
-        + `<span class="ctcount" id="ctCount" aria-live="polite"></span>`
-        + `<div class="vtog" role="group" aria-label="View">${[['list', 'List', 'ls'], ['grid', 'Grid', 'ov']].map(([k, l, i]) => `<button type="button" data-act="ct-view" data-k="${k}" aria-pressed="${t.view === k}" aria-label="${l} view" title="${l} view">${ico(i)}</button>`).join('')}</div></div>`
+        + `<div class="ctright"><span class="ctcount" id="ctCount" aria-live="polite"></span><div class="vtog" role="group" aria-label="View">${[['list', 'List', 'ls'], ['grid', 'Grid', 'ov']].map(([k, l, i]) => `<button type="button" data-act="ct-view" data-k="${k}" aria-pressed="${t.view === k}" aria-label="${l} view" title="${l} view">${ico(i)}</button>`).join('')}</div></div></div>`
         + `<div id="ctList">${ctList()}</div>`;
     },
 
@@ -513,7 +512,7 @@
       ['', [['overview', 'Overview', 'ov']]],
       ['Campaigns', [
         ['campaigns', 'Campaigns', 'cp', D.campaigns.filter((c) => LIVE.includes(c.status)).length],
-        ['content', 'Content submissions', 'pl', rvItems().filter(({ s }) => !s.archivedAt).length],
+        ['content', 'Content', 'pl', rvItems().filter(({ s }) => !s.archivedAt).length],
         ['reviews', 'Internal reviews', 'rv', D.toReview.length, true],
         ['approvals', 'Client approvals', 'ca', D.clientTodo.length, true],
       ]],
@@ -1501,25 +1500,28 @@
     const n = t.sel.size;
     const bulk = n ? `<div class="ctbulk" role="region" aria-label="Selected submissions"><b>${n} selected</b><button type="button" class="btn" data-act="ct-arch">Archive</button><button type="button" class="btn" data-act="ct-export" data-sel="1">Export selected</button><button type="button" class="lnk" data-act="ct-clear">Clear</button></div>` : '';
     if (!rows.length) return `<section class="card">${empty('No submissions here', 'Nothing matches these filters.', 'pl')}</section>`;
-    const info = (x, c) => `${esc(subKind(x))} · v${version(c, x)}`;
-    const who = (x) => { const i = crInfo({ ref: x.ref, name: x.by }); return `<span class="who">${av(i.name, i.photo, 's')}<span>${esc(i.name)}</span></span>`; };
+    const who = (x) => { const i = crInfo({ ref: x.ref, name: x.by }); return `${av(i.name, i.photo, 's')}<span title="${esc(i.name)}">${esc(i.name)}</span>`; };
     const chip = (col, labels, tones) => (col ? `<span class="ch ${tones[col]}">${labels[col]}</span>` : '<span class="ch n">Not sent</span>');
+    const thumb = (c, x) => `<span class="ctt" style="--tc:${avColor(x.name)}">${ico(KIND_IC[subKind(x)])}${version(c, x) > 1 ? `<small>v${version(c, x)}</small>` : ''}</span>`;
+    const meta = (x) => `${subKind(x)[0].toUpperCase() + subKind(x).slice(1)}${x.archivedAt ? ' · Archived' : ''}`;
     if (t.view === 'grid') {
-      return bulk + `<div class="cgrid">${rows.map(({ c, s: x }) => `<article class="cc click ctcard" data-act="review-open" data-id="${c.id}" data-s="${esc(x.id)}" tabindex="0" role="button">
-        <div class="ctgt"><span class="rvt" style="--tc:${avColor(x.name)}">${ico(KIND_IC[subKind(x)])}</span><input type="checkbox" data-act="ct-pick" data-k="${esc(ctKey(c, x))}" aria-label="Select ${esc(x.name)}" ${t.sel.has(ctKey(c, x)) ? 'checked' : ''}></div>
-        <b class="cn">${esc(x.name)}</b><small class="muted">${info(x, c)}</small>${who(x)}<small class="muted">${esc(c.name)} · ${esc(ago(x.at))}</small>
+      return bulk + `<div class="cgrid">${rows.map(({ c, s: x }) => `<article class="cc click ctcard ${t.sel.has(ctKey(c, x)) ? 'on' : ''}" data-act="review-open" data-id="${c.id}" data-s="${esc(x.id)}" tabindex="0" role="button">
+        <div class="ctgt">${thumb(c, x)}<input type="checkbox" data-act="ct-pick" data-k="${esc(ctKey(c, x))}" aria-label="Select ${esc(x.name)}" ${t.sel.has(ctKey(c, x)) ? 'checked' : ''}></div>
+        <b class="ctn" title="${esc(x.name)}">${esc(x.name)}</b>
+        <div class="ctby">${who(x)}</div>
+        <span class="ctm">${esc(c.name)} · ${esc(c.brandName)}</span><span class="ctm">${meta(x)} · ${esc(ago(x.at))}</span>
         <div class="chips"><span class="ch ${CT_INT_TONE[rvCol(x)]}">${CT_INT[rvCol(x)]}</span>${chip(clCol(x), CT_CLI, CT_CLI_TONE)}</div></article>`).join('')}</div>`;
     }
     const th = (k, l) => `<th scope="col" aria-sort="${t.sort === k ? (t.dir === 'asc' ? 'ascending' : 'descending') : 'none'}"><button type="button" class="ctsort ${t.sort === k ? 'on' : ''}" data-act="ct-sort" data-k="${k}">${l}<span aria-hidden="true">${t.sort === k ? (t.dir === 'asc' ? '↑' : '↓') : '↕'}</span></button></th>`;
     const all = rows.every(({ c, s }) => t.sel.has(ctKey(c, s)));
-    return bulk + `<section class="card scroll"><table class="stack ctable cttable"><thead><tr><th class="ctck"><input type="checkbox" data-act="ct-all" aria-label="Select all ${rows.length} shown" ${all ? 'checked' : ''}></th>${th('name', 'Video')}${th('creator', 'Creator')}${th('camp', 'Campaign')}${th('at', 'Submitted')}${th('int', 'Internal review')}${th('cli', 'Client approval')}</tr></thead><tbody>${rows.map(({ c, s: x }) => `<tr class="click" data-act="review-open" data-id="${c.id}" data-s="${esc(x.id)}" tabindex="0">
-      <td class="ctck lead"><input type="checkbox" data-act="ct-pick" data-k="${esc(ctKey(c, x))}" aria-label="Select ${esc(x.name)}" ${t.sel.has(ctKey(c, x)) ? 'checked' : ''}></td>
-      <td class="lead"><span class="who"><span class="rvt" style="--tc:${avColor(x.name)}">${ico(KIND_IC[subKind(x)])}</span><span><b class="cn">${esc(x.name)}</b><small class="muted">${info(x, c)}${x.archivedAt ? ' · Archived' : ''}</small></span></span></td>
-      <td data-l="Creator">${who(x)}</td>
-      <td data-l="Campaign"><b class="cn">${esc(c.name)}</b><small class="muted">${esc(c.brandName)}</small></td>
-      <td data-l="Submitted"><b class="dd">${esc(date(x.at, false))}</b><small class="muted">${esc(ago(x.at))}</small></td>
-      <td data-l="Internal review">${chip(rvCol(x), CT_INT, CT_INT_TONE)}</td>
-      <td data-l="Client approval">${chip(clCol(x), CT_CLI, CT_CLI_TONE)}</td></tr>`).join('')}</tbody></table></section>`;
+    return bulk + `<section class="card ctwrap scroll"><table class="cttbl"><colgroup><col style="width:52px"><col style="width:30%"><col style="width:15%"><col style="width:17%"><col style="width:11%"><col style="width:13%"><col style="width:14%"></colgroup><thead><tr><th class="ctck"><input type="checkbox" data-act="ct-all" aria-label="Select all ${rows.length} shown" ${all ? 'checked' : ''}></th>${th('name', 'Video')}${th('creator', 'Creator')}${th('camp', 'Campaign')}${th('at', 'Submitted')}${th('int', 'Internal')}${th('cli', 'Client')}</tr></thead><tbody>${rows.map(({ c, s: x }) => `<tr class="click ${t.sel.has(ctKey(c, x)) ? 'on' : ''}" data-act="review-open" data-id="${c.id}" data-s="${esc(x.id)}" tabindex="0">
+      <td class="ctck"><input type="checkbox" data-act="ct-pick" data-k="${esc(ctKey(c, x))}" aria-label="Select ${esc(x.name)}" ${t.sel.has(ctKey(c, x)) ? 'checked' : ''}></td>
+      <td><div class="ctv">${thumb(c, x)}<div><b class="ctn" title="${esc(x.name)}">${esc(x.name)}</b><span class="ctm">${meta(x)}</span></div></div></td>
+      <td data-l="Creator"><div class="ctby">${who(x)}</div></td>
+      <td data-l="Campaign"><div><span class="ctm dk" title="${esc(c.name)}">${esc(c.name)}</span><span class="ctm">${esc(c.brandName)}</span></div></td>
+      <td data-l="Submitted"><div><span class="ctm dk">${esc(date(x.at, false))}</span><span class="ctm">${esc(ago(x.at))}</span></div></td>
+      <td data-l="Internal">${chip(rvCol(x), CT_INT, CT_INT_TONE)}</td>
+      <td data-l="Client">${chip(clCol(x), CT_CLI, CT_CLI_TONE)}</td></tr>`).join('')}</tbody></table></section>`;
   }
   function ctPaint() {
     const box = $('#ctList');
@@ -1527,7 +1529,7 @@
     box.innerHTML = ctList();
     const n = ctRows().length;
     const el = $('#ctCount');
-    if (el) el.textContent = plural(n, 'submission');
+    if (el) el.innerHTML = `<b>${n}</b> ${n === 1 ? 'submission' : 'submissions'}`;
   }
   const csvCell = (v) => { v = String(v == null ? '' : v); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
   function ctExport(onlySel) {
