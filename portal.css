@@ -689,3 +689,26 @@ a.bst:hover{transform:translateY(-3px);border-color:color-mix(in srgb,var(--ink)
 }
 .bgrid .card{margin-top:0}
 .chg.wt+.bc-tools{margin-top:18px}
+
+/* ================= creator portal v2 ================= */
+.hd-cta{display:inline-flex;align-items:center;gap:8px;margin-left:auto;min-height:40px;padding:0 18px;border-radius:99px;border:0;background:#E8643C;color:#fff;font-size:14px;font-weight:800;letter-spacing:.03em;cursor:pointer;transition:transform .15s,box-shadow .15s}
+.hd-cta[hidden]{display:none}
+.hd-cta:hover{transform:translateY(-1px);box-shadow:0 8px 20px rgba(232,100,60,.35)}
+.hd-cta svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.hd-cta+.who{margin-left:12px}
+@media(max-width:720px){.hd-cta{display:none}}
+.bc.changes{border-color:color-mix(in srgb,var(--warn) 50%,var(--line))}
+.bc-pill.soft{background:var(--soft);color:var(--mute)}
+.bc .tc-nums{margin-top:0}
+.bc .tc-pay{margin-top:-2px}
+.vt-play.t{font-family:'Bricolage Grotesque',sans-serif;font-weight:800;font-size:17px;letter-spacing:.02em}
+.vt[disabled]{cursor:default;opacity:.6}
+.bs.k5 .bs-t i{background:var(--warn)}
+.bpi-pay{display:block;margin-top:12px;font-size:13px;color:var(--mute)}
+.vc-n{display:block;margin-top:6px;padding:8px 10px;border-radius:10px;background:var(--warn-bg);color:var(--ink);font-size:13px;line-height:1.4;overflow-wrap:anywhere}
+.vc-a{display:flex;flex-wrap:wrap;gap:8px}
+.vc-a:empty{display:none}
+.vc.changes{border-color:color-mix(in srgb,var(--warn) 50%,var(--line))}
+.one-camp .tc{border-top:0;padding-top:0}
+.one-camp .tc .cp-top{align-items:center}
+@media(max-width:600px){.vc-a .btn{flex:1 1 auto}}
