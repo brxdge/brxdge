@@ -114,7 +114,7 @@
   let savedView = 'list';
   try { savedView = localStorage.getItem(VIEW_KEY) === 'grid' ? 'grid' : 'list'; } catch (e) { /* storage blocked */ }
   // cq/csort/cview: the Campaigns page's own search box, sort and list/grid view
-  const ui = { page: 'overview', rc: 'all', q: '', f: { creators: 'all', brands: 'all', campaigns: 'all' }, cq: '', csort: 'deadline', cview: savedView, drawer: null };
+  const ui = { page: 'overview', rc: 'all', q: '', f: { creators: 'all', brands: 'all', campaigns: 'all' }, showArch: false, cq: '', csort: 'deadline', cview: savedView, drawer: null };
   const PAGES = ['overview', 'creators', 'brands', 'campaigns', 'reviews', 'approvals', 'reports', 'inbox', 'team'];
   const TITLES = { overview: 'Overview', creators: 'Creators and pages', brands: 'Brands', campaigns: 'Campaigns', reviews: 'Internal reviews', approvals: 'Client approvals', reports: 'Reports', inbox: 'Inbox', team: 'Team', search: 'Search' };
 
@@ -252,32 +252,34 @@
     },
 
     reviews() {
-      const all = rvItems();
+      const every = rvItems();
+      const all = boardItems(every);
       const items = ui.rc === 'all' ? all : all.filter(({ c }) => String(c.id) === ui.rc);
       const waiting = items.filter(({ s }) => s.state === 'submitted').length;
       const camps = D.campaigns.filter((c) => (c.submissions || []).some((x) => x.state !== 'replaced'));
-      const sub = !all.length ? 'Everything creators send you shows up here, to check against the brief before it counts.'
+      const sub = !every.length ? 'Everything creators send you shows up here, to check against the brief before it counts.'
         : waiting ? `${plural(waiting, 'submission')} waiting. Check each one against the brief before it counts.` : 'Nothing waiting. You are all caught up.';
-      const tools = camps.length > 1 ? `<div class="rvtools"><select id="rvc" aria-label="Show submissions for">${[['all', 'All campaigns'], ...camps.map((c) => [String(c.id), `${c.name} · ${c.brandName}`])].map(([k, l]) => `<option value="${esc(k)}" ${ui.rc === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>` : '';
-      if (!all.length) return hello('Internal reviews', sub) + stepper('reviews') + `<div class="card empty-state">${ico('rv')}<b>No submissions yet</b><p>When a creator sends a video, photo or link from their account, it lands here as “Not started”.</p></div>`;
+      const tools = toolbar(camps.length > 1 ? `<select id="rvc" aria-label="Show submissions for">${[['all', 'All campaigns'], ...camps.map((c) => [String(c.id), `${c.name} · ${c.brandName}`])].map(([k, l]) => `<option value="${esc(k)}" ${ui.rc === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>` : '', every);
+      if (!every.length) return hello('Internal reviews', sub) + stepper('reviews') + `<div class="card empty-state">${ico('rv')}<b>No submissions yet</b><p>When a creator sends a video, photo or link from their account, it lands here as “Not started”.</p></div>`;
       return hello('Internal reviews', sub) + stepper('reviews') + tools + `<div class="rvboard">${RV_COLS.map(([k, l, tone]) => {
         const col = items.filter(({ s }) => rvCol(s) === k);
-        return `<section class="rvcol" aria-label="${l}"><header><span class="dotc ${tone}"></span><b>${l}</b><em>${col.length}</em></header>${col.length ? col.map(rvCard).join('') : '<div class="rvnone">Nothing here</div>'}</section>`;
+        return `<section class="rvcol" aria-label="${l}"><header><span class="dotc ${tone}"></span><b>${l}</b>${archAll(k === 'ok' ? col : [], 'reviews')}<em>${col.length}</em></header>${col.length ? col.map(rvCard).join('') : '<div class="rvnone">Nothing here</div>'}</section>`;
       }).join('')}</div>`;
     },
     approvals() {
-      const all = clItems();
+      const every = clItems();
+      const all = boardItems(every);
       const items = ui.rc === 'all' ? all : all.filter(({ c }) => String(c.id) === ui.rc);
       const open = items.filter(({ s }) => ['wait', 'late'].includes(clCol(s))).length;
       const late = items.filter(({ s }) => clCol(s) === 'late').length;
-      const sub = !all.length ? 'Send submissions you approved to the brand from Internal reviews. Their answers are recorded here.'
+      const sub = !every.length ? 'Send submissions you approved to the brand from Internal reviews. Their answers are recorded here.'
         : open ? `${plural(open, 'submission')} waiting on a brand${late ? `, ${late} overdue` : ''}. Answers are recorded when the brand replies in their login.` : 'No brand is keeping you waiting.';
       const camps = D.campaigns.filter((c) => (c.submissions || []).some((x) => x.client && x.state !== 'replaced'));
-      const tools = camps.length > 1 ? `<div class="rvtools"><select id="rvc" aria-label="Show submissions for">${[['all', 'All campaigns'], ...camps.map((c) => [String(c.id), `${c.name} · ${c.brandName}`])].map(([k, l]) => `<option value="${esc(k)}" ${ui.rc === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>` : '';
-      if (!all.length) return hello('Client approvals', sub) + stepper('approvals') + `<div class="card empty-state">${ico('ca')}<b>Nothing sent to a brand yet</b><p>Approve a submission in Internal reviews, then use “Send to client”. The brand gets an email and answers from their account.</p><button class="btn dk" type="button" data-page="reviews">Go to Internal reviews</button></div>`;
+      const tools = toolbar(camps.length > 1 ? `<select id="rvc" aria-label="Show submissions for">${[['all', 'All campaigns'], ...camps.map((c) => [String(c.id), `${c.name} · ${c.brandName}`])].map(([k, l]) => `<option value="${esc(k)}" ${ui.rc === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>` : '', every);
+      if (!every.length) return hello('Client approvals', sub) + stepper('approvals') + `<div class="card empty-state">${ico('ca')}<b>Nothing sent to a brand yet</b><p>Approve a submission in Internal reviews, then use “Send to client”. The brand gets an email and answers from their account.</p><button class="btn dk" type="button" data-page="reviews">Go to Internal reviews</button></div>`;
       return hello('Client approvals', sub) + stepper('approvals') + tools + `<div class="rvboard">${CL_COLS.map(([k, l, tone]) => {
         const col = items.filter(({ s }) => clCol(s) === k).sort((a, b) => ts(b.s.client.sentAt) - ts(a.s.client.sentAt));
-        return `<section class="rvcol" aria-label="${l}"><header><span class="dotc ${tone}"></span><b>${l}</b><em>${col.length}</em></header>${col.length ? col.map(clCard).join('') : '<div class="rvnone">Nothing here</div>'}</section>`;
+        return `<section class="rvcol" aria-label="${l}"><header><span class="dotc ${tone}"></span><b>${l}</b>${archAll(k === 'ok' ? col : [], 'approvals')}<em>${col.length}</em></header>${col.length ? col.map(clCard).join('') : '<div class="rvnone">Nothing here</div>'}</section>`;
       }).join('')}</div>`;
     },
     campaigns() {
@@ -1145,6 +1147,14 @@
   // it) and Approved (counts toward their approved posts).
   const RV_COLS = [['todo', 'Not started', 'n'], ['doing', 'In review', 'b'], ['chg', 'Revisions requested', 'a'], ['ok', 'Approved', 'g']];
   const rvCol = (x) => (x.state === 'approved' ? 'ok' : x.state === 'changes' ? 'chg' : x.review && x.review.startedAt ? 'doing' : 'todo');
+  // approved work the team archived is hidden from the boards unless asked for
+  const boardItems = (list) => (ui.showArch ? list : list.filter(({ s }) => !s.archivedAt));
+  const toolbar = (sel, every) => {
+    const n = every.filter(({ s }) => s.archivedAt).length;
+    const tog = n || ui.showArch ? `<button class="btn" type="button" data-act="arch-toggle" aria-pressed="${ui.showArch}">${ui.showArch ? 'Hide archived' : `Show archived (${n})`}</button>` : '';
+    return sel || tog ? `<div class="rvtools">${sel}${tog}</div>` : '';
+  };
+  const archAll = (col, board) => (col.length && !ui.showArch ? `<button class="rvarch" type="button" data-act="arch-all" data-board="${board}" title="Move these off the board. They still count.">Archive all</button>` : '');
   const rvItems = () => D.campaigns.flatMap((c) => (c.submissions || []).filter((x) => x.state !== 'replaced').map((s) => ({ c, s }))).sort((a, b) => ts(b.s.at) - ts(a.s.at));
   const subKind = (x) => (x.kind === 'link' ? 'link' : /^image\//.test(x.mime || '') || /\.(jpe?g|png|gif|webp|heic|heif)$/i.test(x.name) ? 'image' : /pdf/.test(x.mime || '') || /\.pdf$/i.test(x.name) ? 'pdf' : 'video');
   const KIND_IC = { link: 'ln', image: 'im', pdf: 'fi', video: 'pl' };
@@ -1154,7 +1164,7 @@
     const by = x.review && x.review.startedBy;
     return `<button type="button" class="rvc" data-act="review-open" data-id="${c.id}" data-s="${esc(x.id)}">
       <span class="rvt" style="--tc:${avColor(x.name)}">${ico(KIND_IC[subKind(x)])}${version(c, x) > 1 ? `<small>v${version(c, x)}</small>` : ''}</span>
-      <span class="rvx"><b>${esc(x.name)}</b><small>${esc(who.name)}</small><small>${esc(c.name)} · ${esc(ago(x.at))}</small></span>
+      <span class="rvx"><b>${esc(x.name)}</b><small>${esc(who.name)}</small><small>${esc(c.name)} · ${esc(ago(x.at))}${x.archivedAt ? ' · Archived' : ''}</small></span>
       ${by ? av(by, '', 's') : ''}</button>`;
   }
   const rvCur = () => {
@@ -1189,7 +1199,7 @@
     const late = clCol(x) === 'late';
     return `<button type="button" class="rvc" data-act="client-open" data-id="${c.id}" data-s="${esc(x.id)}">
       <span class="rvt" style="--tc:${avColor(x.name)}">${ico(KIND_IC[subKind(x)])}${version(c, x) > 1 ? `<small>v${version(c, x)}</small>` : ''}</span>
-      <span class="rvx"><b>${esc(x.name)}</b><small>${esc(who.name)}</small><small>${esc(c.brandName)} · ${esc(ago(x.client.sentAt))}</small></span>
+      <span class="rvx"><b>${esc(x.name)}</b><small>${esc(who.name)}</small><small>${esc(c.brandName)} · ${esc(ago(x.client.sentAt))}${x.archivedAt ? ' · Archived' : ''}</small></span>
       ${late ? `<span class="rvwarn" title="Waiting more than 3 days">${ico('wa')}</span>` : ''}</button>`;
   }
   // The conversation on a submission: BRXDGE, the brand (once it was sent to them) and the creator write in the same thread.
@@ -1247,6 +1257,8 @@
       actions = `<button class="btn" type="button" data-act="sub-file" data-dl="1" data-id="${c.id}" data-s="${esc(x.id)}">${ico('dn')}Download</button>${x.fileId && link ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener">${ico('dr')}Open in Drive</a>` : ''}`;
     } else media = `<div class="rvm card-like">${ico('fi')}<b>${esc(x.name)}</b><p>This file is no longer here.</p></div>`;
 
+    // tidying up: archive approved work, or delete a submission and its file
+    actions += `${x.state === 'approved' ? `<button class="btn" type="button" data-act="sub-archive">${ico(x.archivedAt ? 'un' : 'ok')}${x.archivedAt ? 'Unarchive' : 'Archive'}</button>` : ''}<button class="btn bad" type="button" data-act="sub-delete">${ico('x')}Delete</button>`;
     const done = checks.filter((t) => r.checked.includes(t)).length;
     const all = done === checks.length;
     const decided = x.state === 'approved';
@@ -1396,6 +1408,40 @@
   const ACT = {
     'review-open'(t) { openDrawer({ type: 'review', id: Number(t.dataset.id), sid: t.dataset.s, tab: 'review', mode: 'internal' }); },
     'client-open'(t) { openDrawer({ type: 'review', id: Number(t.dataset.id), sid: t.dataset.s, tab: 'review', mode: 'client' }); },
+    async 'sub-archive'(t) {
+      const { c, s: x } = rvCur();
+      if (!x) return;
+      const on = !x.archivedAt;
+      await busy(t, async () => {
+        await api(`/api/staff/campaigns/${c.id}/archive-submissions`, { method: 'POST', body: { sids: [x.id], archived: on } });
+        closeDrawer(); toast(on ? 'Archived. It still counts. Use Show archived to find it.' : 'Moved back to the board');
+        await refresh();
+      });
+    },
+    async 'sub-delete'(t) {
+      const { c, s: x } = rvCur();
+      if (!x) return;
+      const counted = x.client && x.client.status === 'approved';
+      if (!confirm(`Delete “${x.name}”? The file and its conversation are removed for good${counted ? ', and the approval no longer counts for the creator' : ''}. The creator can still send it again.`)) return;
+      await busy(t, async () => {
+        await api(`/api/staff/campaigns/${c.id}/submissions/${encodeURIComponent(x.id)}`, { method: 'DELETE' });
+        closeDrawer(); toast('Submission deleted');
+        await refresh();
+      });
+    },
+    async 'arch-all'(t) {
+      const items = (t.dataset.board === 'approvals' ? clItems().filter(({ s }) => clCol(s) === 'ok') : rvItems().filter(({ s }) => rvCol(s) === 'ok'))
+        .filter(({ s, c }) => !s.archivedAt && (ui.rc === 'all' || String(c.id) === ui.rc));
+      if (!items.length) return;
+      const by = new Map();
+      items.forEach(({ c, s }) => by.set(c.id, [...(by.get(c.id) || []), s.id]));
+      await busy(t, async () => {
+        for (const [id, sids] of by) await api(`/api/staff/campaigns/${id}/archive-submissions`, { method: 'POST', body: { sids, archived: true } });
+        toast(`${plural(items.length, 'approved submission')} archived`);
+        await refresh();
+      });
+    },
+    'arch-toggle'() { ui.showArch = !ui.showArch; render(); },
     'cl-send'(t) { return clientAct(t, { action: 'send' }, 'Sent to the brand.', 'client'); },
     'cl-remind'(t) { return clientAct(t, { action: 'remind' }, 'Reminder sent.'); },
     'cl-approve'(t) { if (!confirm('Record that the brand approved this? Use this when they said yes by email or message.')) return; return clientAct(t, { action: 'approve' }, 'Recorded. The brand approved it.'); },
