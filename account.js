@@ -88,6 +88,8 @@
     file: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',
     kit: '<rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="12" cy="10" r="3"/><path d="M8 17c.8-1.6 2.2-2.4 4-2.4s3.2.8 4 2.4"/>',
     edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m14 6 4 4"/>',
+    go: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+    search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/>',
   };
   const icon = (k) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>`;
 
@@ -851,7 +853,7 @@
       ${reviewBox(c)}
       ${contentBox(c)}
       <div class="cp-prog">${bar('Submitted', t.s, c.deliverables, '')}${bar('Approved', t.a, c.deliverables, 'g')}</div>
-      <details class="cp-more"><summary>The plan: brief, checklist and creators</summary><div class="cp-plan">${plan}</div></details>
+      <details class="cp-more" open><summary>The plan: brief, checklist and creators</summary><div class="cp-plan">${plan}</div></details>
       ${c.report ? `<div class="cp-foot"><button class="btn ghost sm" type="button" data-open="${esc(c.report.id)}" data-camp-report="${c.id}">Open the report</button></div>` : ''}
     </article>`;
   }
@@ -884,6 +886,43 @@
     el.focus({ preventScroll: true });
   }
 
+  // where a campaign sits for the brand, so the filters never overlap:
+  // waiting (something needs their answer), changes (they asked, the team
+  // is on it), approved (plan approved, nothing waiting, or finished)
+  const waitOf = (c) => (needsReview(c) ? 1 : 0) + (c.content || []).filter((x) => x.status === 'awaiting').length;
+  const stateOf = (c) => (waitOf(c) ? 'waiting' : (lastReview(c) || {}).state === 'changes' && c.status !== 'completed' ? 'changes' : 'approved');
+  const STATE_LB = { waiting: 'Waiting for you', changes: 'Changes asked', approved: 'Approved' };
+  let bFilter = 'all', bSearch = '';
+  const brandRoute = () => { const m = /^campaign\/(\d+)$/.exec(location.hash.slice(1)); return m ? { v: 'campaign', id: Number(m[1]) } : { v: viewOf(), id: 0 }; };
+
+  function bCard(c) {
+    const st = stateOf(c), w = waitOf(c);
+    const t = c.creators.reduce((x, y) => ({ s: x.s + y.submitted, a: x.a + y.approved }), { s: 0, a: 0 });
+    const [dueText, late] = due(c);
+    const meta = [c.platforms.join(' · '), c.deliverables ? plural(c.deliverables, 'deliverable') : ''].filter(Boolean).join(' · ');
+    return `<a class="bc ${st}" href="#campaign/${c.id}" data-bc="${c.id}">
+      <span class="bc-top">${logoTag(c)}<span class="bc-hd"><b>${esc(c.name)}</b><small>${esc(c.brandName)}</small></span><span class="cp-st ${esc(c.status)}">${esc(CST[c.status] || c.status)}</span></span>
+      ${meta ? `<span class="bc-meta">${esc(meta)}</span>` : ''}
+      ${dueText ? `<span class="bc-due ${late}">${esc(dueText)}</span>` : ''}
+      <span class="bc-bar">${bar('Approved', t.a, c.deliverables, 'g')}</span>
+      <span class="bc-foot"><span class="bc-pill ${st}">${esc(STATE_LB[st])}${st === 'waiting' ? ` · ${w}` : ''}</span><span class="bc-go">Open${icon('go')}</span></span>
+    </a>`;
+  }
+  function bFilters(camps) {
+    const n = (k) => camps.filter((c) => k === 'all' || stateOf(c) === k).length;
+    const tabs = [['all', 'All'], ['waiting', 'Waiting for you'], ['approved', 'Approved']];
+    if (n('changes')) tabs.splice(2, 0, ['changes', 'Changes asked']);
+    return `<div class="flt" role="group" aria-label="Show campaigns">${tabs.map(([k, l]) => `<button type="button" data-flt="${k}" aria-pressed="${bFilter === k}">${l}<span>${n(k)}</span></button>`).join('')}</div>`;
+  }
+  function bGrid(camps) {
+    const q = bSearch.trim().toLowerCase();
+    const order = (c) => ({ waiting: 0, changes: 1, approved: 2 }[stateOf(c)]) + (c.status === 'completed' ? 1 : 0);
+    const shown = camps.filter((c) => (bFilter === 'all' || stateOf(c) === bFilter) && (!q || `${c.name} ${c.brandName} ${c.platforms.join(' ')}`.toLowerCase().includes(q)))
+      .sort((x, y) => order(x) - order(y) || byDue(x, y));
+    return shown.length ? shown.map(bCard).join('')
+      : `<p class="empty bc-none">${q ? 'No campaign matches that search.' : bFilter === 'waiting' ? 'Nothing is waiting on you. You are all caught up.' : bFilter === 'approved' ? 'Nothing approved yet.' : 'No campaigns here.'}</p>`;
+  }
+
   function brandHome(a) {
     const name = a.contactName || a.brandName;
     const plans = a.campaigns.filter(needsReview).sort(byDue);
@@ -894,18 +933,13 @@
     const tagline = waiting ? `${plural(waiting, 'thing')} ${waiting === 1 ? 'is' : 'are'} waiting for you.`
       : live.length ? `${a.brandName} has ${plural(live.length, 'live campaign')}. Nothing is waiting on you.`
       : a.campaigns.length ? 'Nothing is waiting on you right now.' : 'Your BRXDGE manager shares each campaign here.';
-    const order = (c) => (needsReview(c) ? 0 : (lastReview(c) || {}).state === 'changes' && c.status !== 'completed' ? 1 : c.status === 'completed' ? 3 : 2);
-    const camps = a.campaigns.slice().sort((x, y) => order(x) - order(y) || byDue(x, y));
-    const next = plans[0] || live.slice().sort(byDue)[0];
-    const nextWait = next ? cont.filter((w) => w.c.id === next.id).length : 0;
-    const reports = a.reports.length ? `<section class="card"><h2>Reports</h2><p class="sub">Open a report to see how the work performed.</p><div class="reports">${a.reports.map((r) => `
+    const camps = a.campaigns;
+    const reports = a.reports.length ? `<h2 class="cp-sec">Reports <span>${a.reports.length}</span></h2><div class="reports">${a.reports.map((r) => `
         <article class="rep">
           <span class="logo">${r.brandLogo ? `<img src="${esc(r.brandLogo)}" alt="">` : esc(initials(r.brandName))}</span>
           <div><h3>${esc(r.title || r.brandName)}</h3><p class="meta">${r.creatorCount} creator${r.creatorCount === 1 ? '' : 's'} · ${r.postCount} post${r.postCount === 1 ? '' : 's'}${r.updatedAt ? ` · updated ${esc(fmtDate(r.updatedAt))}` : ''}</p></div>
           <button class="btn" data-open="${esc(r.id)}">Open report</button>
-        </article>`).join('')}</div></section>` : '';
-    const list = camps.length ? `<h2 class="cp-sec" id="campsH">Your campaigns <span>${camps.length}</span></h2><div class="cps">${camps.map(campCard).join('')}</div>`
-      : `<section class="card"><h2>No campaigns yet</h2><p class="sub">Your BRXDGE manager shares each campaign here, so you can review the plan and follow it.</p></section>`;
+        </article>`).join('')}</div>` : '';
     return `
       <div class="top"><div class="hello">
         <h1 class="disp" tabindex="-1">Welcome, ${esc(first(name))}</h1>
@@ -921,13 +955,18 @@
         ${plans.map((c) => `<div class="chg-it"><p class="chg-f"><b>${esc(c.name)}</b> · the plan needs your yes or your changes</p><button class="btn sm" type="button" data-goplan="${c.id}">Review the plan</button></div>`).join('')}
         ${cont.map(({ c, x }) => `<div class="chg-it"><p class="chg-f"><b>${esc(x.name)}</b> · from ${esc(x.by || 'a creator')} · ${esc(c.name)}</p><button class="btn sm" type="button" data-cview="${c.id}" data-s="${esc(x.id)}">Watch and review</button></div>`).join('')}
       </section>` : ''}
-      ${next ? `<section class="nx" aria-label="Next up">
-        <p class="nx-k">Next up</p>
-        <h2 class="disp">${esc(next.name)}</h2>
-        <p class="nx-l">${esc(next.brandName)}${due(next)[0] ? ` · ${esc(due(next)[0])}` : ''}</p>
-        <div class="nx-a"><button class="btn" type="button" data-goplan="${next.id}">${needsReview(next) ? 'Review the plan' : 'Read the plan'}</button>${nextWait ? `<button class="btn line" type="button" data-goct="${next.id}">${icon('check')}Review content (${nextWait})</button>` : ''}</div>
-      </section>` : ''}
-      ${reports ? `<div class="grid2"><div>${list}</div><div>${reports}</div></div>` : `<div class="one wide">${list}</div>`}`;
+      ${camps.length ? `<h2 class="cp-sec" id="campsH">Your campaigns <span>${camps.length}</span></h2>
+        <div class="bc-tools" id="bcTools">${bFilters(camps)}${camps.length > 5 ? `<div class="bc-find">${icon('search')}<input id="bcFind" type="search" placeholder="Search campaigns" aria-label="Search campaigns" value="${esc(bSearch)}"></div>` : ''}</div>
+        <div class="bcs" id="bcs">${bGrid(camps)}</div>`
+        : `<section class="card" style="margin-top:28px"><h2>No campaigns yet</h2><p class="sub">Your BRXDGE manager shares each campaign here, so you can review the plan and follow it.</p></section>`}
+      ${reports}`;
+  }
+
+  // one campaign, opened from a card: the plan, the content and the report
+  function brandCampaign(a, id) {
+    const c = a.campaigns.find((x) => x.id === id);
+    if (!c) return null;
+    return `<a class="cback" href="#overview">${icon('back')}All campaigns</a>${campCard(c)}`;
   }
 
   function brandSummary(a) {
@@ -1039,7 +1078,7 @@
       document.body.classList.add('has-tabs');
       nav.addEventListener('click', (e) => {
         if (e.target.closest('[data-review-any]')) {
-          if (viewOf()) { jumpTo = 'waiting'; location.hash = '#overview'; } else jump('waiting');
+          if (brandRoute().v) { jumpTo = 'waiting'; location.hash = '#overview'; } else jump('waiting');
           return;
         }
         const a = e.target.closest('a[href^="#"]');
@@ -1053,29 +1092,39 @@
   }
 
   function showBrand(opts = {}) {
-    const v = viewOf();
-    markView(v);
-    brandTabBar(v);
-    document.title = v ? `${PAGES[v]} | BRXDGE` : `${B.brandName} | BRXDGE`;
-    main.innerHTML = v === 'profile' ? brandProfile(B) : v === 'activity' ? brandActivity(B) : v === 'summary' ? brandSummary(B) : brandHome(B);
-    if (v === 'profile') main.querySelector('[data-signout]').addEventListener('click', signOut);
-    else if (!v) wireBrandHome(B);
+    const { v, id } = brandRoute();
+    const detail = v === 'campaign' ? brandCampaign(B, id) : null;
+    const page = v === 'campaign' && !detail ? '' : v;
+    markView(page === 'campaign' ? '' : page);
+    brandTabBar(page === 'campaign' ? '' : page);
+    document.title = page === 'campaign' ? `${B.campaigns.find((x) => x.id === id).name} | BRXDGE` : page ? `${PAGES[page]} | BRXDGE` : `${B.brandName} | BRXDGE`;
+    main.innerHTML = page === 'profile' ? brandProfile(B) : page === 'activity' ? brandActivity(B) : page === 'summary' ? brandSummary(B) : page === 'campaign' ? detail : brandHome(B);
+    if (page === 'profile') main.querySelector('[data-signout]').addEventListener('click', signOut);
+    else if (!page || page === 'campaign') wireBrandHome(B);
     if (opts.moved) pageTop();
     if (opts.focusId) { const el = document.getElementById(`rv-${opts.focusId}`); if (el) el.focus({ preventScroll: false }); }
-    if (jumpTo) { const id = jumpTo; jumpTo = ''; setTimeout(() => jump(id), 60); }
+    if (jumpTo) { const t = jumpTo; jumpTo = ''; setTimeout(() => jump(t), 80); }
   }
   function wireBrandHome(a) {
     main.querySelectorAll('[data-open]').forEach((btn) => btn.addEventListener('click', () => {
       const camp = btn.dataset.campReport ? a.campaigns.find((c) => String(c.id) === btn.dataset.campReport) : null;
       openReport(camp ? camp.report : a.reports.find((x) => x.id === btn.dataset.open));
     }));
-    main.querySelectorAll('[data-goplan]').forEach((btn) => btn.addEventListener('click', () => {
-      const card = document.getElementById(`cp-${btn.dataset.goplan}`);
-      if (!card) return;
-      const d = card.querySelector('.cp-more'); if (d) d.open = true;
-      jump(document.getElementById(`rv-${btn.dataset.goplan}`) ? `rv-${btn.dataset.goplan}` : `cp-${btn.dataset.goplan}`);
-    }));
-    main.querySelectorAll('[data-goct]').forEach((btn) => btn.addEventListener('click', () => jump(`ct-${btn.dataset.goct}`)));
+    // "Review the plan": open that campaign, at its approve box
+    main.querySelectorAll('[data-goplan]').forEach((btn) => btn.addEventListener('click', () => { jumpTo = `rv-${btn.dataset.goplan}`; location.hash = `#campaign/${btn.dataset.goplan}`; }));
+    // filters and search re-draw only the cards
+    const tools = main.querySelector('#bcTools');
+    if (tools) {
+      const draw = () => { main.querySelector('#bcs').innerHTML = bGrid(a.campaigns); };
+      tools.addEventListener('click', (e) => {
+        const f = e.target.closest('[data-flt]'); if (!f) return;
+        bFilter = f.dataset.flt;
+        tools.querySelectorAll('[data-flt]').forEach((x) => x.setAttribute('aria-pressed', String(x === f)));
+        draw();
+      });
+      const find = main.querySelector('#bcFind');
+      if (find) find.addEventListener('input', () => { bSearch = find.value; draw(); });
+    }
     wireReviews(a);
   }
   function startBrand(a) {
