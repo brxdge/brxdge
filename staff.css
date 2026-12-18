@@ -554,3 +554,6 @@ td .acts{display:flex;gap:8px;justify-content:flex-end}
 .tm.k-a .tm-k{color:var(--a)}.tm.k-g .tm-k{color:var(--g)}
 .tm-t{white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;margin-top:2px}
 .tm-none{color:var(--mute);font-size:14px}
+
+.rvh .rvhr{display:flex;align-items:center;gap:12px}
+.rvh .rvhr .btn{font-weight:600;color:var(--ink)}

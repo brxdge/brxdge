@@ -275,9 +275,27 @@
     <ol class="thr-l" aria-live="polite">${list.length ? list.map((m) => msgItem(m, me)).join('') : NO_MSGS}</ol>
     <form class="thr-f" novalidate><label class="sr" for="thrText">Write a message</label><textarea id="thrText" rows="2" maxlength="1000" placeholder="Write a message…"></textarea><button class="btn sm" type="submit">Send</button></form></section>`;
   // posts what they type, then redraws the list with the answer from the server
-  function wireThread(root, { url, me, onSent }) {
+  function wireThread(root, { url, me, list, onSent }) {
     const box = root.querySelector('.thr'), form = box.querySelector('.thr-f'), text = form.querySelector('textarea'), btn = form.querySelector('button'), ol = box.querySelector('.thr-l'), n = box.querySelector('.thr-h span');
+    const sig = (l) => `${l.length}:${l.length ? l[l.length - 1].id : ''}`;
+    let last = sig(list || []);
+    const draw = (l) => {
+      const stick = ol.scrollHeight - ol.scrollTop - ol.clientHeight < 80; // follow new messages only if they were already at the bottom
+      ol.innerHTML = l.length ? l.map((m) => msgItem(m, me)).join('') : NO_MSGS;
+      n.textContent = l.length;
+      last = sig(l);
+      if (stick) ol.scrollTop = ol.scrollHeight;
+    };
     ol.scrollTop = ol.scrollHeight;
+    // while the conversation is open, check for replies every few seconds
+    const timer = setInterval(async () => {
+      if (!box.isConnected) { clearInterval(timer); return; }
+      if (document.hidden) return;
+      try {
+        const r = await api(url);
+        if (sig(r.thread) !== last) { draw(r.thread); if (onSent) onSent(r.thread); }
+      } catch (ex) { /* try again next time */ }
+    }, 4000);
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const v = text.value.trim();
@@ -286,8 +304,7 @@
       try {
         const r = await api(url, { method: 'POST', body: JSON.stringify({ text: v }) });
         text.value = '';
-        ol.innerHTML = r.thread.length ? r.thread.map((m) => msgItem(m, me)).join('') : NO_MSGS;
-        n.textContent = r.thread.length;
+        draw(r.thread);
         ol.scrollTop = ol.scrollHeight;
         if (onSent) onSent(r.thread);
       } catch (ex) { toast(ex.message); }
@@ -946,13 +963,41 @@
     const up = tdlg.querySelector('[data-up]');
     if (up) up.addEventListener('click', () => { tdlg.close(); openUpload(up.dataset.up, up.dataset.replaces || null); });
     wireThread(tdlg, {
-      url: `/api/talent/campaigns/${c.id}/submissions/${encodeURIComponent(s.id)}/messages`, me: 'talent',
+      list: s.thread || [], url: `/api/talent/campaigns/${c.id}/submissions/${encodeURIComponent(s.id)}/messages`, me: 'talent',
       onSent: (list) => {
         s.thread = list;
         main.querySelectorAll(`[data-thread="${CSS.escape(s.id)}"] span`).forEach((el) => { el.textContent = `Messages (${list.length})`; });
       },
     });
     if (!tdlg.open) tdlg.showModal();
+  }
+
+  // Keeps the page current: every 20 seconds it picks up what changed (a reply,
+  // a decision) without a reload. It waits while a dialog is open (that one
+  // checks on its own), or while they are typing.
+  function keepFresh(kind) {
+    const get = () => (kind === 'talent' ? T : B);
+    const count = (a) => (kind === 'talent'
+      ? (a.work.mine || []).reduce((n, c) => n + (c.submissions || []).reduce((m, s) => m + (s.thread || []).length, 0), 0)
+      : (a.campaigns || []).reduce((n, c) => n + (c.content || []).reduce((m, x) => m + (x.thread || []).length, 0), 0));
+    const sigOf = (a) => JSON.stringify(kind === 'talent' ? a.work : a.campaigns);
+    let sig = sigOf(get());
+    setInterval(async () => {
+      if (document.hidden || document.querySelector('dialog[open]')) return;
+      const ae = document.activeElement;
+      if ((ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) || [...main.querySelectorAll('textarea')].some((t) => t.value.trim())) return;
+      try {
+        const fresh = await api(kind === 'talent' ? '/api/talent/me' : '/api/brand/me');
+        const s = sigOf(fresh);
+        if (s === sig) return;
+        sig = s;
+        const grew = count(fresh) > count(get());
+        const y = window.scrollY;
+        if (kind === 'talent') { T = fresh; showTalent({}); } else { B = fresh; showBrand({}); }
+        window.scrollTo(0, y);
+        if (grew) toast('You have a new message.');
+      } catch (ex) { /* try again next time */ }
+    }, 20000);
   }
 
   function startTalent(a) {
@@ -969,6 +1014,7 @@
     });
     showTalent({ first: true });
     window.addEventListener('hashchange', () => showTalent({ moved: true }));
+    keepFresh('talent');
   }
 
   /* ---------------- BRAND ----------------
@@ -1482,6 +1528,7 @@
     header(a.contactName || a.brandName, a.email, BRAND_MENU);
     showBrand({ first: true });
     window.addEventListener('hashchange', () => showBrand({ moved: true }));
+    keepFresh('brand');
   }
 
   let bdlg = null;
@@ -1520,7 +1567,7 @@
         : `<p class="up-help">${item.status === 'approved' ? 'You approved this.' : 'You asked for changes. The creator will send a new version.'}</p>`}
     </form>${threadBox(item.thread || [], 'brand')}`;
     bdlg.querySelector('[data-x]').addEventListener('click', () => bdlg.close());
-    wireThread(bdlg, { url: `/api/brand/campaigns/${c.id}/content/${encodeURIComponent(sid)}/messages`, me: 'brand', onSent: (list) => { item.thread = list; } });
+    wireThread(bdlg, { list: item.thread || [], url: `/api/brand/campaigns/${c.id}/content/${encodeURIComponent(sid)}/messages`, me: 'brand', onSent: (list) => { item.thread = list; } });
     if (!waiting) return;
     const q = (s) => bdlg.querySelector(s), err = q('#ctErr');
     const send = async (state, note, btn) => {

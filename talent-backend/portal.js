@@ -229,7 +229,7 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
           id: x.id, name: x.name, kind: x.kind || 'file', link: x.kind === 'link' ? x.link : '', by: x.by, size: x.size || 0,
           sentAt: x.client.sentAt, status: x.client.status, note: x.client.note || '', decidedAt: x.client.decidedAt || null,
           decidedBy: x.client.decidedBy || '', mine: x.client.brandId === a.id, viewed: !!x.client.viewedAt,
-          thread: threads.view(x, 'brand'),
+          thread: threads.view(x, 'brand', { since: x.client.sentAt }),
         })).sort((m, n) => String(n.sentAt).localeCompare(String(m.sentAt))),
         report: rep && rep.slug ? { id: rep.id, slug: rep.slug, passcode: rep.passcode, title: rep.title || rep.brandName } : null,
         createdAt: c.createdAt, updatedAt: c.updatedAt,
@@ -781,8 +781,26 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
     if (who.role !== 'talent') mailCreator(x.ref, `New message on your content: ${c.name}`, `${who.role === 'brand' ? (c.brandName || 'The brand') : 'The BRXDGE team'} wrote on ${x.name} for the ${c.name} campaign:\n\n${snippet}\n\nReply from your account.`);
     if (who.role !== 'brand' && x.client) mailBrands(c, `New message on content: ${c.name}`, `${who.role === 'talent' ? x.by || 'The creator' : 'BRXDGE'} wrote on ${x.name} for the ${c.name} campaign:\n\n${snippet}`);
     if (who.role !== 'staff') notifyStaff(`New message on ${x.name} (${c.name})`, `${who.by} wrote on ${x.name} for the ${c.name} campaign:\n\n${snippet}\n\nReply in the Campaign Workspace: ${SITE}/staff`);
-    res.json({ ok: true, thread: threads.view(x, who.role, { brandName: c.brandName }) });
+    res.json({ ok: true, thread: threads.view(x, who.role, { brandName: c.brandName, since: x.client && x.client.sentAt }) });
   }
+  // The open conversation checks for replies every few seconds (GET, same paths).
+  app.get('/api/staff/campaigns/:id/submissions/:sid/messages', requireAuth, (req, res) => {
+    const c = db.prepare(`SELECT submissions FROM workspace_campaigns WHERE id = ?`).get(Number(req.params.id));
+    const x = c ? jsonList(c.submissions).find((y) => y.id === req.params.sid) : null;
+    if (!x) return res.status(404).json({ error: 'That submission is no longer on this campaign.' });
+    res.json({ thread: threads.view(x, 'staff') });
+  });
+  app.get('/api/brand/campaigns/:id/content/:sid/messages', requirePortal('brand'), (req, res) => {
+    const t = brandContent(req, res);
+    if (t) res.json({ thread: threads.view(t.x, 'brand', { since: t.x.client.sentAt }) });
+  });
+  app.get('/api/talent/campaigns/:id/submissions/:sid/messages', requirePortal('talent'), (req, res) => {
+    const c = db.prepare(`SELECT brandName, submissions FROM workspace_campaigns WHERE id = ?`).get(Number(req.params.id));
+    const refs = talentRefs(req.account);
+    const x = c ? jsonList(c.submissions).find((y) => y.id === req.params.sid && refs.has(String(y.ref))) : null;
+    if (!x) return res.status(404).json({ error: 'That content isn\'t here anymore.' });
+    res.json({ thread: threads.view(x, 'talent', { brandName: c.brandName }) });
+  });
   app.post('/api/staff/campaigns/:id/submissions/:sid/messages', requireAuth, (req, res) => {
     const c = db.prepare(`SELECT id, name, brandName, submissions FROM workspace_campaigns WHERE id = ?`).get(Number(req.params.id));
     if (!c) return res.status(404).json({ error: 'That campaign no longer exists.' });
