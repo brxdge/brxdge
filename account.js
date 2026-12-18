@@ -74,6 +74,7 @@
     home: '<path d="M4 10.5 12 4l8 6.5V20h-5.5v-6h-5v6H4z"/>',
     user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c.8-3.6 3.9-5.5 7.5-5.5s6.7 1.9 7.5 5.5"/>',
     pulse: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
+    chat: '<path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-5 4v-4H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/>',
     chart: '<path d="M5 20V11M12 20V5M19 20v-6"/>',
     lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
     out: '<path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M9 16l-4-4 4-4M5 12h10"/>',
@@ -262,13 +263,46 @@
       ${c.requirements.length ? `<h4>Checklist</h4><ul class="cp-check">${c.requirements.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
       ${extra}`;
   }
+  // ----- the conversation on a submission: the team, the brand and the creator all write here -----
+  const MSG_KIND = { changes: ['asked for changes', 'a'], approved: ['approved it', 'g'], version: ['sent a new version', 'n'] };
+  const ROLE_LABEL = { staff: 'BRXDGE', brand: 'Brand', talent: 'Creator' };
+  const msgItem = (m, me) => {
+    const k = MSG_KIND[m.kind];
+    return `<li class="msg${m.role === me ? ' me' : ''}${k ? ` k-${k[1]}` : ''}"><div class="msg-h"><b>${esc(m.by)}</b><span class="msg-r ${esc(m.role)}">${esc(ROLE_LABEL[m.role] || '')}</span><small>${esc(when(m.at))}</small></div>${k ? `<p class="msg-k">${k[0]}</p>` : ''}${m.text ? `<p class="msg-t">${esc(m.text)}</p>` : ''}</li>`;
+  };
+  const NO_MSGS = '<li class="thr-none">No messages yet. Write one to start the conversation.</li>';
+  const threadBox = (list, me) => `<section class="thr" aria-label="Conversation"><h3 class="thr-h">Conversation <span>${list.length}</span></h3>
+    <ol class="thr-l" aria-live="polite">${list.length ? list.map((m) => msgItem(m, me)).join('') : NO_MSGS}</ol>
+    <form class="thr-f" novalidate><label class="sr" for="thrText">Write a message</label><textarea id="thrText" rows="2" maxlength="1000" placeholder="Write a message…"></textarea><button class="btn sm" type="submit">Send</button></form></section>`;
+  // posts what they type, then redraws the list with the answer from the server
+  function wireThread(root, { url, me, onSent }) {
+    const box = root.querySelector('.thr'), form = box.querySelector('.thr-f'), text = form.querySelector('textarea'), btn = form.querySelector('button'), ol = box.querySelector('.thr-l'), n = box.querySelector('.thr-h span');
+    ol.scrollTop = ol.scrollHeight;
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const v = text.value.trim();
+      if (!v) { text.focus(); return; }
+      btn.disabled = true;
+      try {
+        const r = await api(url, { method: 'POST', body: JSON.stringify({ text: v }) });
+        text.value = '';
+        ol.innerHTML = r.thread.length ? r.thread.map((m) => msgItem(m, me)).join('') : NO_MSGS;
+        n.textContent = r.thread.length;
+        ol.scrollTop = ol.scrollHeight;
+        if (onSent) onSent(r.thread);
+      } catch (ex) { toast(ex.message); }
+      btn.disabled = false;
+    });
+    text.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) form.requestSubmit(); });
+  }
+  const msgBtn = (c, s) => `<button class="btn ghost sm" type="button" data-thread="${esc(s.id)}" data-c="${c.id}">${icon('chat')}<span>Messages${(s.thread || []).length ? ` (${s.thread.length})` : ''}</span></button>`;
   const upBtn = (c, s, label) => `<button class="btn sm" type="button" data-up="${c.id}"${s ? ` data-replaces="${esc(s.id)}"` : ''}>${icon('up')}${label}</button>`;
   function upItem(c, s) {
     return `<li class="up" id="up-${esc(s.id)}" tabindex="-1">
       <span class="up-ic">${icon(s.kind === 'link' ? 'link' : 'file')}</span>
       <span class="up-tx"><b>${s.kind === 'link' && /^https?:\/\//i.test(s.link || '') ? `<a href="${esc(s.link)}" target="_blank" rel="noopener">${esc(s.name)}</a>` : esc(s.name)}</b><small>${esc([s.kind === 'link' ? '' : fmtSize(s.size || 0), when(s.at)].filter(Boolean).join(' · '))}</small></span>
       <span class="up-st ${esc(s.state)}">${esc(UST[s.state] || s.state)}</span>
-      ${s.state === 'changes' ? `<div class="up-fix">${s.note ? `<p><b>What to change:</b> ${esc(s.note)}</p>` : ''}${canUpload(c) ? upBtn(c, s, 'Send a new version') : ''}</div>` : ''}
+      ${s.state === 'changes' ? `<div class="up-fix">${s.note ? `<p><b>What to change:</b> ${esc(s.note)}</p>` : ''}<div class="cp-acts">${canUpload(c) ? upBtn(c, s, 'Send a new version') : ''}${msgBtn(c, s)}</div></div>` : `<div class="up-m">${msgBtn(c, s)}</div>`}
     </li>`;
   }
   function talentCamp(c) {
@@ -315,7 +349,7 @@
         const f = `<b>${esc(s.name)}</b>`;
         ev.push({ at: s.at, k: 'up', t: s.kind === 'link' ? `You sent a link: ${f}` : `You uploaded ${f}`, s: s.kind === 'link' ? c.name : `${c.name} · ${fmtSize(s.size || 0)}` });
         if (!s.reviewedAt) return;
-        if (s.state === 'approved') ev.push({ at: s.reviewedAt, k: 'ok', t: `The team approved ${f}`, s: [c.name, c.pay ? `${money(c.pay)} earned` : ''].filter(Boolean).join(' · ') });
+        if (s.state === 'approved') ev.push({ at: s.reviewedAt, k: 'ok', t: `${esc(c.brandName || 'The brand')} approved ${f}`, s: [c.name, c.pay ? `${money(c.pay)} earned` : ''].filter(Boolean).join(' · ') });
         else if (s.state === 'changes' || s.state === 'replaced') ev.push({ at: s.reviewedAt, k: 'chg', t: `The team asked for changes on ${f}`, s: s.note || c.name });
       });
     });
@@ -489,7 +523,7 @@
     return `<div class="vc ${cls}" id="up-${esc(s.id)}">${frame(s)}
       <span class="vc-b"><b>${esc(s.name)}</b><small>${esc(c.name)}</small><small>Sent ${esc(when(s.at))}</small>${s.state === 'changes' && s.note ? `<span class="vc-n">${esc(s.note)}</span>` : ''}</span>
       <span class="bc-pill ${cls}">${esc(label)}</span>
-      <span class="vc-a">${href ? `<a class="btn ghost sm" href="${esc(href)}" target="_blank" rel="noopener">Open post</a>` : ''}${s.state === 'changes' && canUpload(c) ? upBtn(c, s, 'Send a new version') : ''}</span></div>`;
+      <span class="vc-a">${href ? `<a class="btn ghost sm" href="${esc(href)}" target="_blank" rel="noopener">Open post</a>` : ''}${s.state === 'changes' && canUpload(c) ? upBtn(c, s, 'Send a new version') : ''}${msgBtn(c, s)}</span></div>`;
   }
   function subFilterNow(a) { return sFilter || (fixesOf(a).length ? 'changes' : 'all'); }
   function subItems(a) {
@@ -888,6 +922,39 @@
     hook('#tcTools', 'tf', (k) => { tFilter = k; }, () => { main.querySelector('#tcs').innerHTML = campGrid(a); }, '#tcFind', (v) => { cSearch = v; });
     hook('#tsTools', 'tsf', (k) => { sFilter = k; }, () => { main.querySelector('#tsGrid').innerHTML = subGrid(a); }, '#tsFind', (v) => { sSearch = v; });
   }
+  // a submission's conversation, in a dialog
+  let tdlg = null;
+  function openThread(campId, sid) {
+    const c = work(T).mine.find((x) => String(x.id) === String(campId));
+    const s = c && (c.submissions || []).find((x) => x.id === sid);
+    if (!s) return;
+    if (!tdlg) {
+      tdlg = document.createElement('dialog');
+      tdlg.className = 'updlg ctdlg';
+      tdlg.setAttribute('aria-labelledby', 'thH');
+      document.body.appendChild(tdlg);
+      tdlg.addEventListener('close', () => { tdlg.innerHTML = ''; });
+    }
+    const [cls, label] = SUB_PILL[s.state] || ['soft', s.state];
+    const href = s.kind === 'link' && /^https?:\/\//i.test(s.link || '') ? s.link : '';
+    tdlg.innerHTML = `<div class="up-hd"><h2 id="thH">${esc(s.name)}</h2><button class="x" type="button" data-x aria-label="Close">${icon('x')}</button></div>
+      <p class="up-help">${esc(c.name)} · <span class="bc-pill ${cls}">${esc(label)}</span></p>
+      ${s.state === 'changes' && s.note ? `<p class="cp-note"><b>What to change:</b> ${esc(s.note)}</p>` : ''}
+      <div class="cp-acts">${href ? `<a class="btn ghost sm" href="${esc(href)}" target="_blank" rel="noopener">Open post</a>` : ''}${s.state === 'changes' && canUpload(c) ? upBtn(c, s, 'Send a new version') : ''}</div>
+      ${threadBox(s.thread || [], 'talent')}`;
+    tdlg.querySelector('[data-x]').addEventListener('click', () => tdlg.close());
+    const up = tdlg.querySelector('[data-up]');
+    if (up) up.addEventListener('click', () => { tdlg.close(); openUpload(up.dataset.up, up.dataset.replaces || null); });
+    wireThread(tdlg, {
+      url: `/api/talent/campaigns/${c.id}/submissions/${encodeURIComponent(s.id)}/messages`, me: 'talent',
+      onSent: (list) => {
+        s.thread = list;
+        main.querySelectorAll(`[data-thread="${CSS.escape(s.id)}"] span`).forEach((el) => { el.textContent = `Messages (${list.length})`; });
+      },
+    });
+    if (!tdlg.open) tdlg.showModal();
+  }
+
   function startTalent(a) {
     T = a;
     header(a.name, a.email, TALENT_MENU);
@@ -896,7 +963,9 @@
       const up = e.target.closest('[data-up]');
       if (up && !up.disabled) { openUpload(up.dataset.up, up.dataset.replaces || null); return; }
       const kit = e.target.closest('[data-kit]');
-      if (kit && !kit.disabled) requestKit(kit);
+      if (kit && !kit.disabled) { requestKit(kit); return; }
+      const th = e.target.closest('[data-thread]');
+      if (th) openThread(th.dataset.c, th.dataset.thread);
     });
     showTalent({ first: true });
     window.addEventListener('hashchange', () => showTalent({ moved: true }));
@@ -1449,8 +1518,9 @@
         <div class="cp-acts" id="ctActs"><button class="btn" type="button" id="ctOk">Approve</button><button class="btn ghost" type="button" id="ctChg">Ask for changes</button>${next ? '<button class="btn ghost" type="button" id="ctSkip">Skip</button>' : ''}</div>
         <div class="cp-acts" id="ctSend" hidden><button class="btn" type="submit">Send to BRXDGE</button><button class="btn ghost" type="button" id="ctBack">Back</button></div>`
         : `<p class="up-help">${item.status === 'approved' ? 'You approved this.' : 'You asked for changes. The creator will send a new version.'}</p>`}
-    </form>`;
+    </form>${threadBox(item.thread || [], 'brand')}`;
     bdlg.querySelector('[data-x]').addEventListener('click', () => bdlg.close());
+    wireThread(bdlg, { url: `/api/brand/campaigns/${c.id}/content/${encodeURIComponent(sid)}/messages`, me: 'brand', onSent: (list) => { item.thread = list; } });
     if (!waiting) return;
     const q = (s) => bdlg.querySelector(s), err = q('#ctErr');
     const send = async (state, note, btn) => {

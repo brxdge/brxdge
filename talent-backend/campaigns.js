@@ -22,6 +22,7 @@ const MAX_COUNT = 1000;
 
 const drive = require('./drive');
 const files = require('./files');
+const threads = require('./threads');
 const SUB_STATES = ['submitted', 'approved', 'changes'];
 // What the team checks on every submission before approving it (Internal
 // reviews). The campaign's own checklist items are added after these.
@@ -271,9 +272,10 @@ module.exports = function registerCampaigns(app, { db, requireAuth }) {
 
   // ---- submissions: what creators upload from their account (portal.js) ----
   // Body: { state: 'approved' | 'changes' | 'submitted', note }. Approving
-  // counts it in the creator's approved posts (and so their earnings);
-  // taking an approval back un-counts it. Asking for changes needs a note,
-  // which the creator sees on their account page.
+  // is the team's own (internal) approval: it counts in the creator's approved
+  // posts (and so their earnings) only once the brand approves it too.
+  // Asking for changes needs a note, which the creator sees on their account
+  // page and in the submission's conversation.
   app.post('/api/staff/campaigns/:id/submissions/:sid', requireAuth, (req, res) => {
     const c = find(req.params.id);
     if (!c) return res.status(404).json({ error: 'That campaign no longer exists.' });
@@ -294,21 +296,21 @@ module.exports = function registerCampaigns(app, { db, requireAuth }) {
     // one time for both, so the creator's Activity shows the review once
     // rather than also as "your progress was updated"
     const at = nowIso();
-    if (x && s.state !== b.state) {
-      if (b.state === 'approved') {
-        x.approved = Math.min((x.approved || 0) + 1, MAX_COUNT);
-        x.submitted = Math.max(x.submitted || 0, x.approved);
-        x.progressAt = at;
-      } else if (s.state === 'approved') {
-        x.approved = Math.max(0, (x.approved || 0) - 1);
-        x.progressAt = at;
-      }
+    // The creator's approved count follows the brand's approval (portal.js),
+    // not the team's own: approving internally changes nothing for them.
+    // Taking back an approval the brand already gave does un-count it.
+    if (x && s.state !== b.state && s.state === 'approved' && s.client && s.client.status === 'approved') {
+      x.approved = Math.max(0, (x.approved || 0) - 1);
+      x.progressAt = at;
     }
     if (s.client && b.state !== 'approved') delete s.client; // taking an approval back pulls it back from the brand too
     s.state = b.state;
     s.note = b.state === 'changes' ? note : '';
+    s.changesFrom = b.state === 'changes' ? 'staff' : undefined;
     s.reviewedBy = req.session.username || '';
     s.reviewedAt = at;
+    // a request for changes starts (or joins) the conversation on this submission
+    if (b.state === 'changes') threads.add(s, { role: 'staff', by: s.reviewedBy, text: note, kind: 'changes', at });
     db.prepare(`UPDATE workspace_campaigns SET creators = ?, submissions = ?, updatedAt = ? WHERE id = ?`).run(JSON.stringify(creators), JSON.stringify(subs), nowIso(), c.id);
     res.json({ ok: true, campaign: shape(find(c.id)) });
   });

@@ -696,7 +696,9 @@ a.bst:hover{transform:translateY(-3px);border-color:color-mix(in srgb,var(--ink)
 .hd-cta:hover{transform:translateY(-1px);box-shadow:0 8px 20px rgba(232,100,60,.35)}
 .hd-cta svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .hd-cta+.who{margin-left:12px}
-@media(max-width:720px){.hd-cta{display:none}}
+/* when the button is hidden (phone, or nothing live to submit to) the account menu keeps the right edge */
+.hd-cta[hidden]+.who{margin-left:auto}
+@media(max-width:720px){.hd-cta{display:none}.hd-cta+.who{margin-left:auto}}
 .bc.changes{border-color:color-mix(in srgb,var(--warn) 50%,var(--line))}
 .bc-pill.soft{background:var(--soft);color:var(--mute)}
 .bc .tc-nums{margin-top:0}
@@ -712,3 +714,30 @@ a.bst:hover{transform:translateY(-3px);border-color:color-mix(in srgb,var(--ink)
 .one-camp .tc{border-top:0;padding-top:0}
 .one-camp .tc .cp-top{align-items:center}
 @media(max-width:600px){.vc-a .btn{flex:1 1 auto}}
+
+/* ---- conversation on a submission (talent, brand) ---- */
+.thr{margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}
+.thr-h{font-size:15px;display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.thr-h span{font-size:12px;font-weight:700;color:var(--mute);background:var(--soft);border-radius:99px;padding:1px 8px}
+.thr-l{list-style:none;margin:0;padding:2px 2px 2px 0;display:flex;flex-direction:column;gap:10px;max-height:min(320px,42dvh);overflow:auto;overscroll-behavior:contain}
+.thr-none{color:var(--mute);font-size:14px;padding:6px 0}
+.msg{max-width:92%;align-self:flex-start;background:var(--soft);border-radius:14px 14px 14px 4px;padding:10px 13px}
+.msg.me{align-self:flex-end;border-radius:14px 14px 4px 14px;background:color-mix(in srgb,var(--ink) 10%,var(--panel))}
+.msg-h{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:13px}
+.msg-h b{color:var(--ink)}
+.msg-h small{color:var(--mute);font-size:12px}
+.msg-r{font-size:11px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;border-radius:99px;padding:1px 7px;background:var(--panel);color:var(--mute)}
+.msg-r.staff{color:var(--focus)}
+.msg-r.brand{color:var(--warn)}
+.msg-r.talent{color:var(--ok)}
+.msg-k{margin-top:4px;font-size:13px;font-weight:700;color:var(--mute)}
+.msg.k-a .msg-k{color:var(--warn)}
+.msg.k-g .msg-k{color:var(--ok)}
+.msg-t{margin-top:4px;font-size:15px;white-space:pre-wrap;overflow-wrap:anywhere}
+.thr-f{display:flex;gap:10px;align-items:flex-end;margin-top:12px}
+.thr-f textarea{flex:1;min-height:44px;max-height:140px;resize:vertical;border:1px solid var(--line);background:var(--field);border-radius:12px;padding:10px 12px;font-size:15px;color:var(--ink)}
+.thr-f .btn{flex:none;min-height:44px}
+.up-m{margin-top:8px}
+.up-fix .cp-acts{margin-top:10px}
+.vc-a .btn svg,.up-m .btn svg,.up-fix .btn svg{width:16px;height:16px}
+.ctdlg .cp-acts{margin-top:12px}

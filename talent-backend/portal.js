@@ -18,6 +18,7 @@ const bcrypt = require('bcryptjs');
 const express = require('express');
 const drive = require('./drive');
 const files = require('./files');
+const threads = require('./threads');
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days, sliding
 const RESET_TTL_MS = 60 * 60 * 1000;               // reset links last 1 hour
@@ -152,8 +153,17 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
         pay: (c.payCents || 0) / 100,
       };
       if (me) {
-        const subs = jsonList(c.submissions).filter((x) => x.ref === me.ref)
-          .map((x) => ({ id: x.id, name: x.name, size: x.size, at: x.at, state: x.state, note: x.note || '', reviewedAt: x.reviewedAt || null, kind: x.kind || 'file', link: x.kind === 'link' ? x.link : '' }));
+        const subs = jsonList(c.submissions).filter((x) => x.ref === me.ref).map((x) => {
+          // the team approving it internally isn't an approval for the creator:
+          // it stays "in review" for them until the brand approves it
+          const brandOk = !!(x.client && x.client.status === 'approved');
+          const state = x.state === 'approved' && !brandOk ? 'submitted' : x.state;
+          const reviewedAt = state === 'approved' ? (x.client.decidedAt || x.reviewedAt || null) : state === 'submitted' ? null : (x.reviewedAt || null);
+          return {
+            id: x.id, name: x.name, size: x.size, at: x.at, state, note: x.note || '', reviewedAt, kind: x.kind || 'file', link: x.kind === 'link' ? x.link : '',
+            thread: x.state === 'replaced' ? [] : threads.view(x, 'talent', { brandName: c.brandName }),
+          };
+        });
         mine.push({
           ...item, submitted: me.submitted || 0, approved: me.approved || 0,
           earned: ((me.approved || 0) * (c.payCents || 0)) / 100, submissions: subs,
@@ -219,6 +229,7 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
           id: x.id, name: x.name, kind: x.kind || 'file', link: x.kind === 'link' ? x.link : '', by: x.by, size: x.size || 0,
           sentAt: x.client.sentAt, status: x.client.status, note: x.client.note || '', decidedAt: x.client.decidedAt || null,
           decidedBy: x.client.decidedBy || '', mine: x.client.brandId === a.id, viewed: !!x.client.viewedAt,
+          thread: threads.view(x, 'brand'),
         })).sort((m, n) => String(n.sentAt).localeCompare(String(m.sentAt))),
         report: rep && rep.slug ? { id: rep.id, slug: rep.slug, passcode: rep.passcode, title: rep.title || rep.brandName } : null,
         createdAt: c.createdAt, updatedAt: c.updatedAt,
@@ -426,7 +437,13 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
     const old = replaces ? subs.find((x) => x.id === replaces && x.state === 'changes') : null;
     if (old) old.state = 'replaced';
     else if (me) me.submitted = Math.min((me.submitted || 0) + 1, 1000);
-    subs.push({ id: crypto.randomBytes(8).toString('hex'), ref, by: me ? me.name : creatorName, ...entry, at: nowIso(), state: 'submitted', note: '', replaces: old ? old.id : null });
+    const sub = { id: crypto.randomBytes(8).toString('hex'), ref, by: me ? me.name : creatorName, ...entry, at: nowIso(), state: 'submitted', note: '', replaces: old ? old.id : null };
+    // a new version keeps the conversation of the one it replaces
+    if (old) {
+      sub.thread = threads.listOf(old).slice();
+      threads.add(sub, { role: 'talent', by: sub.by, kind: 'version', text: entry.creatorNote || '', at: sub.at });
+    }
+    subs.push(sub);
     db.prepare(`UPDATE workspace_campaigns SET creators = ?, submissions = ?, updatedAt = ? WHERE id = ?`).run(JSON.stringify(creators), JSON.stringify(subs.slice(-500)), nowIso(), c.id);
     return { c, newVersion: !!old };
   }
@@ -609,6 +626,24 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
   }
   const saveSubs = (c, subs, creators) => db.prepare(`UPDATE workspace_campaigns SET ${creators ? 'creators = ?, ' : ''}submissions = ?, updatedAt = ? WHERE id = ?`).run(...(creators ? [JSON.stringify(creators)] : []), JSON.stringify(subs), nowIso(), c.id);
 
+  // The creator's approved count (and so their earnings) follows the brand's
+  // approval, not the team's own internal one.
+  function countApproval(creators, x, at) {
+    const me = creators.find((y) => y.ref === x.ref);
+    if (!me) return;
+    me.approved = Math.min((me.approved || 0) + 1, 1000);
+    me.submitted = Math.max(me.submitted || 0, me.approved);
+    me.progressAt = at;
+  }
+  // The brand asked for changes: the creator gets them straight away, in the
+  // submission's conversation, and can answer or send a new version.
+  function sendChanges(c, x, { by, role, note, at }) {
+    Object.assign(x, { state: 'changes', note, reviewedBy: by, reviewedAt: at, changesFrom: 'brand' });
+    Object.assign(x.client, { forwardedAt: at, forwardedBy: 'automatic' });
+    threads.add(x, { role, by, text: note, kind: 'changes', at });
+    mailCreator(x.ref, `Changes asked on your content: ${c.name}`, `${c.brandName || 'The brand'} asked for changes on ${x.name} for the ${c.name} campaign:\n\n${note}\n\nReply, or send a new version, from your account.`);
+  }
+
   app.post('/api/staff/campaigns/:id/submissions/:sid/client', requireAuth, (req, res) => {
     const c = db.prepare(`SELECT id, name, brandName, approver, creators, submissions FROM workspace_campaigns WHERE id = ?`).get(Number(req.params.id));
     if (!c) return res.status(404).json({ error: 'That campaign no longer exists.' });
@@ -637,17 +672,23 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
     } else if (b.action === 'approve' || b.action === 'changes') {
       if (cl.status !== 'awaiting') return res.status(400).json({ error: 'The brand already answered.' });
       if (b.action === 'changes' && !note) return res.status(400).json({ error: 'Add what the brand wants changed.', field: 'note' });
-      Object.assign(cl, { status: b.action === 'approve' ? 'approved' : 'changes', decidedAt: at, decidedBy: `${c.approver || c.brandName || 'The brand'} (recorded by ${by})`, brandId: null, note: b.action === 'changes' ? note : '' });
-      if (b.action === 'approve') mailCreator(x.ref, `Approved by the brand: ${c.name}`, `${c.brandName || 'The brand'} approved ${x.name} for the ${c.name} campaign. It is ready to post.`);
+      const who = c.approver || c.brandName || 'The brand';
+      Object.assign(cl, { status: b.action === 'approve' ? 'approved' : 'changes', decidedAt: at, decidedBy: `${who} (recorded by ${by})`, brandId: null, note: b.action === 'changes' ? note : '' });
+      if (b.action === 'approve') {
+        const creators = jsonList(c.creators);
+        countApproval(creators, x, at);
+        threads.add(x, { role: 'brand', by: who, kind: 'approved', at });
+        mailCreator(x.ref, `Approved by the brand: ${c.name}`, `${c.brandName || 'The brand'} approved ${x.name} for the ${c.name} campaign. It is ready to post.`);
+        saveSubs(c, subs, creators);
+        return res.json({ ok: true });
+      }
+      sendChanges(c, x, { by: who, role: 'brand', note, at });
     } else if (b.action === 'forward') {
       if (cl.status !== 'changes' || cl.forwardedAt) return res.status(400).json({ error: 'There is nothing to forward.' });
-      const creators = jsonList(c.creators);
-      const me = creators.find((y) => y.ref === x.ref);
-      if (me && x.state === 'approved') { me.approved = Math.max(0, (me.approved || 0) - 1); me.progressAt = at; }
-      Object.assign(x, { state: 'changes', note: cl.note, reviewedBy: by, reviewedAt: at });
-      cl.forwardedAt = at; cl.forwardedBy = by;
-      mailCreator(x.ref, `Changes asked on your content: ${c.name}`, `${c.brandName || 'The brand'} asked for changes on ${x.name} for the ${c.name} campaign:\n\n${cl.note}\n\nSend a new version from your account.`);
-      saveSubs(c, subs, creators);
+      // changes the brand asked for before they went to the creator automatically
+      sendChanges(c, x, { by: c.approver || c.brandName || 'The brand', role: 'brand', note: cl.note, at });
+      cl.forwardedBy = by;
+      saveSubs(c, subs);
       return res.json({ ok: true });
     } else return res.status(400).json({ error: 'Choose what to do.' });
     saveSubs(c, subs);
@@ -705,8 +746,17 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
     const note = clean(b.note, 1000);
     if (b.state === 'changes' && !note) return res.status(400).json({ error: 'Tell the team what to change.', field: 'note' });
     const a = req.account, by = a.contactName || a.brandName;
-    Object.assign(cl, { status: b.state, decidedAt: nowIso(), decidedBy: by, brandId: a.id, note: b.state === 'changes' ? note : '', viewedAt: cl.viewedAt || nowIso() });
-    saveSubs(t.c, t.subs);
+    const at = nowIso();
+    Object.assign(cl, { status: b.state, decidedAt: at, decidedBy: by, brandId: a.id, note: b.state === 'changes' ? note : '', viewedAt: cl.viewedAt || at });
+    if (b.state === 'approved') {
+      const creators = jsonList(t.c.creators);
+      countApproval(creators, t.x, at);
+      threads.add(t.x, { role: 'brand', by, kind: 'approved', at });
+      saveSubs(t.c, t.subs, creators);
+    } else {
+      sendChanges(t.c, t.x, { by, role: 'brand', note, at });
+      saveSubs(t.c, t.subs);
+    }
     if (b.state === 'approved') mailCreator(t.x.ref, `Approved by the brand: ${t.c.name}`, `${a.brandName} approved ${t.x.name} for the ${t.c.name} campaign. It is ready to post.`);
     notifyStaff(
       b.state === 'approved' ? `${a.brandName} approved content for ${t.c.name}` : `${a.brandName} asked for changes on content for ${t.c.name}`,
@@ -714,6 +764,69 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
     );
     res.json(brandPublic(q.brandById.get(a.id)));
   });
+
+  // ---- the conversation on a submission (revisions) ----
+  // Staff, the brand and the creator all write in the same thread, which is
+  // kept with the submission (threads.js). Each message emails the others.
+  //   POST /api/staff/campaigns/:id/submissions/:sid/messages
+  //   POST /api/brand/campaigns/:id/content/:sid/messages
+  //   POST /api/talent/campaigns/:id/submissions/:sid/messages     { text }
+  function postMessage(req, res, c, subs, x, who) {
+    const text = clean((req.body || {}).text, threads.MAX_TEXT);
+    if (!text) return res.status(400).json({ error: 'Write a message first.', field: 'text' });
+    if (x.state === 'replaced') return res.status(400).json({ error: 'They sent a newer version. Continue the conversation on that one.' });
+    threads.add(x, { role: who.role, by: who.by, text });
+    saveSubs(c, subs);
+    const snippet = text.length > 300 ? `${text.slice(0, 297)}…` : text;
+    if (who.role !== 'talent') mailCreator(x.ref, `New message on your content: ${c.name}`, `${who.role === 'brand' ? (c.brandName || 'The brand') : 'The BRXDGE team'} wrote on ${x.name} for the ${c.name} campaign:\n\n${snippet}\n\nReply from your account.`);
+    if (who.role !== 'brand' && x.client) mailBrands(c, `New message on content: ${c.name}`, `${who.role === 'talent' ? x.by || 'The creator' : 'BRXDGE'} wrote on ${x.name} for the ${c.name} campaign:\n\n${snippet}`);
+    if (who.role !== 'staff') notifyStaff(`New message on ${x.name} (${c.name})`, `${who.by} wrote on ${x.name} for the ${c.name} campaign:\n\n${snippet}\n\nReply in the Campaign Workspace: ${SITE}/staff`);
+    res.json({ ok: true, thread: threads.view(x, who.role, { brandName: c.brandName }) });
+  }
+  app.post('/api/staff/campaigns/:id/submissions/:sid/messages', requireAuth, (req, res) => {
+    const c = db.prepare(`SELECT id, name, brandName, submissions FROM workspace_campaigns WHERE id = ?`).get(Number(req.params.id));
+    if (!c) return res.status(404).json({ error: 'That campaign no longer exists.' });
+    const subs = jsonList(c.submissions);
+    const x = subs.find((y) => y.id === req.params.sid);
+    if (!x) return res.status(404).json({ error: 'That submission is no longer on this campaign.' });
+    postMessage(req, res, c, subs, x, { role: 'staff', by: req.session.username || 'Staff' });
+  });
+  app.post('/api/brand/campaigns/:id/content/:sid/messages', requirePortal('brand'), (req, res) => {
+    if (limited(req, 'message', 60, 15 * 60 * 1000)) return res.status(429).json({ error: 'Too many messages in a row. Try again in a few minutes.' });
+    const t = brandContent(req, res);
+    if (!t) return;
+    const a = req.account;
+    postMessage(req, res, t.c, t.subs, t.x, { role: 'brand', by: a.contactName || a.brandName });
+  });
+  app.post('/api/talent/campaigns/:id/submissions/:sid/messages', requirePortal('talent'), (req, res) => {
+    if (limited(req, 'message', 60, 15 * 60 * 1000)) return res.status(429).json({ error: 'Too many messages in a row. Try again in a few minutes.' });
+    const c = db.prepare(`SELECT id, name, brandName, submissions FROM workspace_campaigns WHERE id = ?`).get(Number(req.params.id));
+    const refs = talentRefs(req.account);
+    const subs = c ? jsonList(c.submissions) : [];
+    const x = subs.find((y) => y.id === req.params.sid && refs.has(String(y.ref)));
+    if (!x) return res.status(404).json({ error: 'That content isn\'t here anymore.' });
+    postMessage(req, res, c, subs, x, { role: 'talent', by: x.by || req.account.name });
+  });
+
+  // One time, when this shipped: the creators' approved counts used to go up
+  // when the team approved a submission internally. They now follow the
+  // brand's approval, so take back what was counted for work the brand has
+  // not approved yet.
+  db.exec(`CREATE TABLE IF NOT EXISTS app_flags (name TEXT PRIMARY KEY, doneAt TEXT)`);
+  if (!db.prepare(`SELECT 1 FROM app_flags WHERE name = 'approved-follows-brand'`).get()) {
+    try {
+      db.prepare(`SELECT id, creators, submissions FROM workspace_campaigns`).all().forEach((c) => {
+        const creators = jsonList(c.creators), subs = jsonList(c.submissions);
+        let changed = false;
+        creators.forEach((me) => {
+          const open = subs.filter((x) => x.ref === me.ref && x.state === 'approved' && !(x.client && x.client.status === 'approved')).length;
+          if (open && me.approved) { me.approved = Math.max(0, me.approved - open); changed = true; }
+        });
+        if (changed) db.prepare(`UPDATE workspace_campaigns SET creators = ? WHERE id = ?`).run(JSON.stringify(creators), c.id);
+      });
+      db.prepare(`INSERT INTO app_flags (name, doneAt) VALUES ('approved-follows-brand', ?)`).run(nowIso());
+    } catch (e) { console.error('approved-count migration failed:', e.message); }
+  }
 
   // ======================= SIGNED-IN: BOTH =======================
   function changePassword(kind) {
