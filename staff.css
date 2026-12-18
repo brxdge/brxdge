@@ -411,3 +411,7 @@ td .acts{display:flex;gap:8px;justify-content:flex-end}
 @media(min-width:601px) and (max-width:720px){.ctable.stack thead{display:none}.ctable.stack tr{display:grid;padding:10px 0;border-bottom:1px solid var(--soft)}.ctable.stack td{display:flow-root;border:0;padding:3px 20px;padding-inline-start:calc(20px + 7em);text-align:start}.ctable.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;color:var(--mute);font-size:13px}.ctable.stack td.lead{padding-inline-start:20px}.ctable.stack td.lead+td{padding-top:8px}.ctable.stack td:last-child.lead{padding-top:8px;padding-bottom:6px}.ctable.stack td.lead::before{display:none}.ctable.stack td:empty{display:none}.ctable.stack td .acts{justify-content:flex-start}}
 @media(max-width:720px){.ctable.stack tr{position:relative}.ctable.stack td.lead:first-child{padding-inline-end:56px}.ctable.stack td.lead:last-child{position:absolute;top:6px;right:10px;padding:0}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
+.sub-cn{margin-top:2px;font-style:italic;overflow-wrap:anywhere}
+.sub-hd .info small .dl{font-size:inherit;font-weight:600;color:var(--ink)}
+.sub-hd .info .nm{display:inline-flex;align-items:center;gap:4px;max-width:100%;font-size:15px;overflow-wrap:anywhere;white-space:normal;background:none;border:0;padding:0;color:var(--ink);cursor:pointer}
+.sub-hd .info .nm svg{width:13px;height:13px;flex:none;color:var(--mute)}

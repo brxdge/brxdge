@@ -84,6 +84,7 @@
     flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
     x: '<path d="M7 7l10 10M17 7 7 17"/>',
     up: '<path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/>',
+    link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
     file: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',
     kit: '<rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="12" cy="10" r="3"/><path d="M8 17c.8-1.6 2.2-2.4 4-2.4s3.2.8 4 2.4"/>',
     edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m14 6 4 4"/>',
@@ -242,7 +243,7 @@
   }
   // their uploads on a campaign, newest first (a version they replaced is left out)
   const subsOf = (c) => (c.submissions || []).filter((s) => s.state !== 'replaced').reverse();
-  const canUpload = (c) => !!(T && T.uploads) && LIVE.includes(c.status);
+  const canUpload = (c) => !!T && LIVE.includes(c.status);
   function totals(mine) {
     return mine.reduce((t, c) => ({ sub: t.sub + c.submitted, appr: t.appr + c.approved, earned: t.earned + (c.earned || 0), paid: t.paid || !!c.pay }), { sub: 0, appr: 0, earned: 0, paid: false });
   }
@@ -256,10 +257,10 @@
   const upBtn = (c, s, label) => `<button class="btn sm" type="button" data-up="${c.id}"${s ? ` data-replaces="${esc(s.id)}"` : ''}>${icon('up')}${label}</button>`;
   function upItem(c, s) {
     return `<li class="up" id="up-${esc(s.id)}" tabindex="-1">
-      <span class="up-ic">${icon('file')}</span>
-      <span class="up-tx"><b>${esc(s.name)}</b><small>${esc([fmtSize(s.size || 0), when(s.at)].filter(Boolean).join(' · '))}</small></span>
+      <span class="up-ic">${icon(s.kind === 'link' ? 'link' : 'file')}</span>
+      <span class="up-tx"><b>${s.kind === 'link' && /^https?:\/\//i.test(s.link || '') ? `<a href="${esc(s.link)}" target="_blank" rel="noopener">${esc(s.name)}</a>` : esc(s.name)}</b><small>${esc([s.kind === 'link' ? '' : fmtSize(s.size || 0), when(s.at)].filter(Boolean).join(' · '))}</small></span>
       <span class="up-st ${esc(s.state)}">${esc(UST[s.state] || s.state)}</span>
-      ${s.state === 'changes' ? `<div class="up-fix">${s.note ? `<p><b>What to change:</b> ${esc(s.note)}</p>` : ''}${canUpload(c) ? upBtn(c, s, 'Upload a new version') : ''}</div>` : ''}
+      ${s.state === 'changes' ? `<div class="up-fix">${s.note ? `<p><b>What to change:</b> ${esc(s.note)}</p>` : ''}${canUpload(c) ? upBtn(c, s, 'Send a new version') : ''}</div>` : ''}
     </li>`;
   }
   function talentCamp(c) {
@@ -272,7 +273,7 @@
         <span class="cp-st ${esc(c.status)}">${esc(TST[c.status] || c.status)}</span>
       </div>
       <p class="tc-nums"><span><b>${c.submitted}</b> submitted</span><span><b>${c.approved}</b> approved</span>${c.pay ? `<span><b>${esc(money(c.earned))}</b> earned</span><span class="tc-pay">${esc(money(c.pay))} per approved post</span>` : ''}</p>
-      ${subs.length ? `<div class="ups"><h4>Your uploads</h4><ul>${subs.map((s) => upItem(c, s)).join('')}</ul></div>` : ''}
+      ${subs.length ? `<div class="ups"><h4>Your submissions</h4><ul>${subs.map((s) => upItem(c, s)).join('')}</ul></div>` : ''}
       ${canUpload(c) ? `<div class="cp-acts">${upBtn(c, null, 'Submit content')}</div>` : ''}
       <details class="cp-more" data-brief="${c.id}"><summary>Brief and checklist</summary><div class="cp-plan">${campPlan(c, c.deliverables ? `<p class="cp-small">${plural(c.deliverables, 'deliverable')} in total${c.creatorCount > 1 ? `, across ${c.creatorCount} creators` : ''}.</p>` : '')}</div></details>
     </article>`;
@@ -304,7 +305,7 @@
       if (c.progressAt && !subs.some((s) => s.reviewedAt === c.progressAt)) ev.push({ at: c.progressAt, k: 'prog', t: `Your progress on ${nm} was updated`, s: `${c.submitted} submitted · ${c.approved} approved` });
       subs.forEach((s) => {
         const f = `<b>${esc(s.name)}</b>`;
-        ev.push({ at: s.at, k: 'up', t: `You uploaded ${f}`, s: `${c.name} · ${fmtSize(s.size || 0)}` });
+        ev.push({ at: s.at, k: 'up', t: s.kind === 'link' ? `You sent a link: ${f}` : `You uploaded ${f}`, s: s.kind === 'link' ? c.name : `${c.name} · ${fmtSize(s.size || 0)}` });
         if (!s.reviewedAt) return;
         if (s.state === 'approved') ev.push({ at: s.reviewedAt, k: 'ok', t: `The team approved ${f}`, s: [c.name, c.pay ? `${money(c.pay)} earned` : ''].filter(Boolean).join(' · ') });
         else if (s.state === 'changes' || s.state === 'replaced') ev.push({ at: s.reviewedAt, k: 'chg', t: `The team asked for changes on ${f}`, s: s.note || c.name });
@@ -375,7 +376,7 @@
       </section>`,
       approved || mine.length ? `<section class="card" id="yours" tabindex="-1" aria-labelledby="yoursH">
         <h2 id="yoursH">Your campaigns</h2>
-        <p class="sub">${a.uploads ? 'Send your content for each one here. The BRXDGE team reviews it.' : 'Campaigns you are on.'}</p>
+        <p class="sub">Send your content for each one here. The BRXDGE team reviews it.</p>
         ${mine.length ? `<div class="tcs">${mine.map(talentCamp).join('')}</div>` : '<p class="empty">Nothing yet. When the team puts you on a campaign, it shows up here with its brief.</p>'}
       </section>` : '',
     ].join('');
@@ -416,7 +417,7 @@
         ${fixes.map(({ c, s }) => `<div class="chg-it">
           <p class="chg-f"><b>${esc(s.name)}</b> · ${esc(c.name)}</p>
           ${s.note ? `<p class="chg-n">${esc(s.note)}</p>` : ''}
-          ${canUpload(c) ? upBtn(c, s, 'Upload a new version') : '<p class="chg-f">This campaign is not taking uploads right now. Talk to your BRXDGE manager.</p>'}
+          ${canUpload(c) ? upBtn(c, s, 'Send a new version') : '<p class="chg-f">This campaign is not taking content right now. Talk to your BRXDGE manager.</p>'}
         </div>`).join('')}
       </section>` : ''}
       ${next ? `<section class="nx" aria-label="Next up">
@@ -510,13 +511,14 @@
     })().finally(() => { if (upload === ctl) upload = null; });
   }
   function openUpload(campId, replaces) {
-    if (!T.uploads) return toast('Uploads are not turned on yet. Send your content to your BRXDGE manager for now.');
     const live = work(T).mine.filter(canUpload);
     const c = campId ? live.find((x) => String(x.id) === String(campId)) : live.length === 1 ? live[0] : null;
-    if (campId ? !c : !live.length) return toast('This campaign is not taking uploads right now.');
+    if (campId ? !c : !live.length) return toast('This campaign is not taking content right now.');
     const old = replaces && c ? subsOf(c).find((s) => s.id === replaces && s.state === 'changes') : null;
-    const max = T.uploads.maxBytes;
-    const hint = `Up to ${fmtSize(max)}. It goes to the BRXDGE team in Google Drive.`;
+    const max = T.uploads ? T.uploads.maxBytes : 0;
+    const canFile = !!T.uploads;
+    const hint = !canFile ? '' : T.uploads.where === 'drive' ? `Up to ${fmtSize(max)}. It goes to the BRXDGE team in Google Drive.` : `Up to ${fmtSize(max)}, like an MP4 or MOV. It goes straight to the BRXDGE team.`;
+    let mode = canFile ? 'file' : 'link';
     if (!dlg) {
       dlg = document.createElement('dialog');
       dlg.className = 'updlg';
@@ -527,18 +529,33 @@
       dlg.addEventListener('close', () => { if (upload) upload.stop(); });
     }
     dlg.innerHTML = `<form id="upForm" novalidate>
-      <div class="up-hd"><h2 id="upH">${old ? 'Upload a new version' : 'Submit content'}</h2><button class="x" type="button" data-x aria-label="Close">${icon('x')}</button></div>
+      <div class="up-hd"><h2 id="upH">${old ? 'Send a new version' : 'Submit content'}</h2><button class="x" type="button" data-x aria-label="Close">${icon('x')}</button></div>
       ${c ? `<div class="up-c">${logoTag(c)}<span><b>${esc(c.name)}</b><small>${esc(c.brandName)}</small></span></div>`
         : `<div class="f"><label for="upCamp">Campaign</label><select id="upCamp">${live.map((x) => `<option value="${x.id}">${esc(x.name)} · ${esc(x.brandName)}</option>`).join('')}</select></div>`}
       ${old ? `<div class="up-old"><b>This replaces ${esc(old.name)}</b>${old.note ? `<p>The team asked: ${esc(old.note)}</p>` : ''}</div>` : ''}
-      <label class="drop" id="upDrop">${icon('up')}<b id="upPick">Choose a video, photo or PDF</b><small id="upInfo">${esc(hint)}</small><input class="sr" id="upFile" type="file" accept="video/*,image/*,.pdf,application/pdf"></label>
+      ${canFile ? `<div class="seg" role="tablist" aria-label="How to send it"><button type="button" role="tab" id="mFile" aria-selected="true">${icon('up')}Upload a file</button><button type="button" role="tab" id="mLink" aria-selected="false">${icon('link')}Paste a link</button></div>` : ''}
+      <div id="pLink"${canFile ? ' hidden' : ''}>
+        <div class="f"><label for="upUrl">Link to your post or video</label><input id="upUrl" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://www.tiktok.com/@you/video/…"></div>
+        <div class="f"><label for="upNote">Note for the team <small>(optional)</small></label><textarea id="upNote" rows="2" maxlength="500" placeholder="Anything they should know?"></textarea></div>
+        <p class="up-help">Your TikTok or Instagram post, or a video in Google Drive, Dropbox or WeTransfer. If it is private, set it so anyone with the link can view.</p>
+      </div>
+      <label class="drop" id="upDrop"${canFile ? '' : ' hidden'}>${icon('up')}<b id="upPick">Choose a video, photo or PDF</b><small id="upInfo">${esc(hint)}</small><input class="sr" id="upFile" type="file" accept="video/*,image/*,.pdf,application/pdf"></label>
       <div class="up-pr" id="upPr" hidden><div class="cp-tr" id="upTr" role="progressbar" aria-label="Upload progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="upBar"></i></div><p id="upPct"></p></div>
       <div class="alert bad" id="upErr" role="alert"></div>
-      <div class="cp-acts"><button class="btn" type="submit" id="upGo">${icon('up')}Upload</button><button class="btn ghost" type="button" data-x>Cancel</button></div>
+      <div class="cp-acts"><button class="btn" type="submit" id="upGo">${icon(canFile ? 'up' : 'link')}<span id="upGoT">${canFile ? 'Upload' : 'Send link'}</span></button><button class="btn ghost" type="button" data-x>Cancel</button></div>
     </form>`;
     const q = (s) => dlg.querySelector(s);
     const form = q('#upForm'), input = q('#upFile'), drop = q('#upDrop'), err = q('#upErr'), go = q('#upGo');
     const fail = (msg) => { err.textContent = msg; err.classList.add('on'); };
+    q('#upUrl').addEventListener('input', () => err.classList.remove('on'));
+    const setMode = (m) => {
+      mode = m; err.classList.remove('on');
+      if (!canFile) return;
+      q('#mFile').setAttribute('aria-selected', String(m === 'file')); q('#mLink').setAttribute('aria-selected', String(m === 'link'));
+      drop.hidden = m !== 'file'; q('#pLink').hidden = m !== 'link';
+      q('#upGoT').textContent = m === 'file' ? 'Upload' : 'Send link';
+    };
+    if (canFile) { q('#mFile').addEventListener('click', () => setMode('file')); q('#mLink').addEventListener('click', () => { setMode('link'); q('#upUrl').focus(); }); }
     const picked = () => {
       const f = input.files[0];
       err.classList.remove('on');
@@ -559,11 +576,25 @@
       if (upload && !confirm('Stop this upload? You can start it again later.')) return;
       dlg.close();
     }));
+    async function sendLink() {
+      const url = q('#upUrl').value.trim();
+      if (!url) { fail('Paste the link to your post or video.'); q('#upUrl').focus(); return; }
+      const camp = c || live.find((x) => String(x.id) === q('#upCamp').value);
+      go.disabled = true;
+      try {
+        const r = await api(`/api/talent/campaigns/${camp.id}/links`, { method: 'POST', body: JSON.stringify({ url, note: q('#upNote').value.trim(), replaces: old ? old.id : null }) });
+        T = r.account;
+        dlg.close();
+        showTalent({ focusId: camp.id });
+        toast(old ? 'New version sent. The BRXDGE team will review it.' : 'Sent. The BRXDGE team will review it.');
+      } catch (ex) { go.disabled = false; fail(ex.message); q('#upUrl').focus(); }
+    }
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (upload) return;
-      const f = input.files[0];
       err.classList.remove('on');
+      if (mode === 'link') return sendLink();
+      const f = input.files[0];
       if (!f) { fail('Choose a file first.'); input.focus(); return; }
       if (f.size > max) { fail(`That file is ${fmtSize(f.size)}. The most you can upload at once is ${fmtSize(max)}.`); return; }
       const camp = c || live.find((x) => String(x.id) === q('#upCamp').value);
@@ -592,7 +623,7 @@
       }
     });
     dlg.showModal();
-    (c ? input : q('#upCamp')).focus();
+    (c ? (canFile ? input : q('#upUrl')) : q('#upCamp')).focus();
   }
   // leaving while a file is going up: ask first
   window.addEventListener('beforeunload', (e) => { if (upload) { e.preventDefault(); e.returnValue = ''; } });
