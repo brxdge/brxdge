@@ -145,6 +145,21 @@ module.exports = function registerCampaigns(app, { db, requireAuth }) {
     if (!c) return res.status(404).json({ error: 'That campaign no longer exists.' });
     const { f, error, field } = readFields(req.body || {}, true);
     if (error) return res.status(400).json({ error, field });
+    // Going live from draft: when a brand login can see the plan, it should
+    // have said yes first. Staff can still go live on purpose (the brand said
+    // yes by email, say) by sending override.
+    if (f.status && f.status !== 'draft' && f.status !== 'completed' && c.status === 'draft' && !(req.body || {}).override) {
+      const brands = q.brandsAll.all().filter((b) => idsOf(b.campaignIds).includes(c.id)).length;
+      const last = list(c.brandReviews).filter((r) => r && (r.state === 'approved' || r.state === 'changes')).pop();
+      if (brands && !(last && last.state === 'approved')) {
+        return res.status(409).json({
+          needsBrand: true,
+          error: last && last.state === 'changes'
+            ? 'The brand asked for changes to this plan and has not approved it yet.'
+            : 'The brand has not approved this plan yet.',
+        });
+      }
+    }
     const keys = Object.keys(f); // only names readFields() sets, never user input
     if (keys.length) {
       db.prepare(`UPDATE workspace_campaigns SET ${keys.map((k) => `${k} = ?`).join(', ')}, updatedAt = ? WHERE id = ?`)
