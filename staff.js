@@ -114,9 +114,11 @@
   let savedView = 'list';
   try { savedView = localStorage.getItem(VIEW_KEY) === 'grid' ? 'grid' : 'list'; } catch (e) { /* storage blocked */ }
   // cq/csort/cview: the Campaigns page's own search box, sort and list/grid view
-  const ui = { page: 'overview', rc: 'all', q: '', f: { creators: 'all', brands: 'all', campaigns: 'all' }, showArch: false, cq: '', csort: 'deadline', cview: savedView, drawer: null };
-  const PAGES = ['overview', 'creators', 'brands', 'campaigns', 'reviews', 'approvals', 'reports', 'inbox', 'team'];
-  const TITLES = { overview: 'Overview', creators: 'Creators and pages', brands: 'Brands', campaigns: 'Campaigns', reviews: 'Internal reviews', approvals: 'Client approvals', reports: 'Reports', inbox: 'Inbox', team: 'Team', search: 'Search' };
+  const ui = { page: 'overview', rc: 'all', q: '', f: { creators: 'all', brands: 'all', campaigns: 'all' }, showArch: false, cq: '', csort: 'deadline', cview: savedView, drawer: null,
+    // the Content page's own search, filters, sort, view and ticked rows
+    ct: { q: '', camp: 'all', int: 'any', cli: 'any', sort: 'at', dir: 'desc', view: 'list', sel: new Set() } };
+  const PAGES = ['overview', 'creators', 'brands', 'campaigns', 'content', 'reviews', 'approvals', 'reports', 'inbox', 'team'];
+  const TITLES = { overview: 'Overview', creators: 'Creators and pages', brands: 'Brands', campaigns: 'Campaigns', content: 'Content submissions', reviews: 'Internal reviews', approvals: 'Client approvals', reports: 'Reports', inbox: 'Inbox', team: 'Team', search: 'Search' };
 
   async function load() {
     const [w, campaigns] = await Promise.all([api('/api/staff/workspace'), api('/api/staff/campaigns')]);
@@ -249,6 +251,24 @@
       return hello('Brands', ui.q ? `Results for “${esc(ui.q)}”` : 'Logins brand partners use to review their campaigns and open their reports, without a passcode.', btnAdd('brand-dk'))
         + filters('brands', [['all', 'All', list.length], ['active', 'Active', list.filter((b) => b.active).length], ['off', 'Turned off', list.filter((b) => !b.active).length]])
         + (shown.length ? `<div class="cgrid">${cards}</div>` : `<section class="card">${empty('No brand logins here', D.brands.length ? 'Nothing matches this view.' : 'Add a login so a brand can review its campaigns.', 'br')}</section>`);
+    },
+
+    content() {
+      const every = rvItems();
+      const camps = D.campaigns.filter((c) => (c.submissions || []).some((x) => x.state !== 'replaced'));
+      const o = (k, l, cur) => `<option value="${esc(k)}" ${cur === k ? 'selected' : ''}>${esc(l)}</option>`;
+      const sel = (id, label, opts, cur) => `<select id="${id}" class="csort" aria-label="${label}">${opts.map(([k, l]) => o(k, l, cur)).join('')}</select>`;
+      const t = ct();
+      const sub = !every.length ? 'Every video, photo and link creators send shows up here.' : 'Every video, photo and link from creators, with where it is in internal review and with the brand.';
+      if (!every.length) return hello('Content submissions', sub) + `<div class="card empty-state">${ico('pl')}<b>No submissions yet</b><p>When a creator sends a video, photo or link from their account, it lands here.</p></div>`;
+      return hello('Content submissions', sub, `<button class="btn" type="button" data-act="ct-export">${ico('dn')} Export</button>`)
+        + `<div class="ctools"><label class="csrch">${ico('sr')}<input id="ctq" type="search" placeholder="Search title, creator, campaign" aria-label="Search submissions" autocomplete="off" value="${esc(t.q)}"></label>`
+        + sel('ctc', 'Campaign', [['all', 'All campaigns'], ...camps.map((c) => [String(c.id), `${c.name} · ${c.brandName}`])], t.camp)
+        + sel('cti', 'Internal review', [['any', 'Internal: any'], ...RV_COLS.map(([k, l]) => [k, `Internal: ${l}`])], t.int)
+        + sel('ctl', 'Client approval', [['any', 'Client: any'], ['none', 'Client: Not sent'], ...CL_COLS.map(([k, l]) => [k, `Client: ${l}`])], t.cli)
+        + `<span class="ctcount" id="ctCount" aria-live="polite"></span>`
+        + `<div class="vtog" role="group" aria-label="View">${[['list', 'List', 'ls'], ['grid', 'Grid', 'ov']].map(([k, l, i]) => `<button type="button" data-act="ct-view" data-k="${k}" aria-pressed="${t.view === k}" aria-label="${l} view" title="${l} view">${ico(i)}</button>`).join('')}</div></div>`
+        + `<div id="ctList">${ctList()}</div>`;
     },
 
     reviews() {
@@ -385,6 +405,7 @@
       ['', [['overview', 'Overview', 'ov']]],
       ['Campaigns', [
         ['campaigns', 'Campaigns', 'cp', D.campaigns.filter((c) => LIVE.includes(c.status)).length],
+        ['content', 'Content submissions', 'pl', rvItems().filter(({ s }) => !s.archivedAt).length],
         ['reviews', 'Internal reviews', 'rv', D.toReview.length, true],
         ['approvals', 'Client approvals', 'ca', D.clientTodo.length, true],
       ]],
@@ -528,6 +549,7 @@
     if (!ui.q.trim() && ui.page === 'search') ui.page = 'overview';
     nav();
     $('#main').innerHTML = VIEW[ui.page]();
+    if (ui.page === 'content') ctPaint();
     document.title = `${TITLES[ui.page]} | Campaign Workspace`;
   }
 
@@ -1305,6 +1327,84 @@
     return Date.now() - ts(cl.sentAt) > OVERDUE_MS ? 'late' : 'wait';
   };
   const clItems = () => rvItems().filter(({ s }) => s.client);
+
+  /* ---------- Content submissions page ---------- */
+  const ct = () => ui.ct;
+  const CT_INT = { todo: 'Not started', doing: 'In review', chg: 'Changes', ok: 'Approved' };
+  const CT_INT_TONE = { todo: 'n', doing: 'b', chg: 'a', ok: 'g' };
+  const CT_CLI = { wait: 'Awaiting', late: 'Overdue', chg: 'Changes', ok: 'Approved' };
+  const CT_CLI_TONE = { wait: 'b', late: 'r', chg: 'a', ok: 'g' };
+  function ctRows() {
+    const t = ct(), q = t.q.trim().toLowerCase();
+    const rows = boardItems(rvItems()).filter(({ c, s }) => {
+      if (t.camp !== 'all' && String(c.id) !== t.camp) return false;
+      if (t.int !== 'any' && rvCol(s) !== t.int) return false;
+      const cl = clCol(s);
+      if (t.cli === 'none' ? cl : t.cli !== 'any' && cl !== t.cli) return false;
+      if (q && ![s.name, s.by, crInfo({ ref: s.ref, name: s.by }).name, c.name, c.brandName, s.id].join(' ').toLowerCase().includes(q)) return false;
+      return true;
+    });
+    const k = {
+      name: ({ s }) => (s.name || '').toLowerCase(),
+      creator: ({ s }) => crInfo({ ref: s.ref, name: s.by }).name.toLowerCase(),
+      camp: ({ c }) => c.name.toLowerCase(),
+      at: ({ s }) => ts(s.at),
+      int: ({ s }) => ['todo', 'doing', 'chg', 'ok'].indexOf(rvCol(s)),
+      cli: ({ s }) => ['wait', 'late', 'chg', 'ok'].indexOf(clCol(s)),
+    }[t.sort] || (({ s }) => ts(s.at));
+    const d = t.dir === 'asc' ? 1 : -1;
+    rows.sort((a, b) => { const x = k(a), y = k(b); return (x < y ? -1 : x > y ? 1 : 0) * d; });
+    return rows;
+  }
+  const ctKey = (c, s) => c.id + ':' + s.id;
+  function ctList() {
+    const t = ct(), rows = ctRows();
+    const keys = new Set(rows.map(({ c, s }) => ctKey(c, s)));
+    t.sel.forEach((k) => { if (!keys.has(k)) t.sel.delete(k); }); // only count what is still on screen
+    const n = t.sel.size;
+    const bulk = n ? `<div class="ctbulk" role="region" aria-label="Selected submissions"><b>${n} selected</b><button type="button" class="btn" data-act="ct-arch">Archive</button><button type="button" class="btn" data-act="ct-export" data-sel="1">Export selected</button><button type="button" class="lnk" data-act="ct-clear">Clear</button></div>` : '';
+    if (!rows.length) return `<section class="card">${empty('No submissions here', 'Nothing matches these filters.', 'pl')}</section>`;
+    const info = (x, c) => `${esc(subKind(x))} · v${version(c, x)}`;
+    const who = (x) => { const i = crInfo({ ref: x.ref, name: x.by }); return `<span class="who">${av(i.name, i.photo, 's')}<span>${esc(i.name)}</span></span>`; };
+    const chip = (col, labels, tones) => (col ? `<span class="ch ${tones[col]}">${labels[col]}</span>` : '<span class="ch n">Not sent</span>');
+    if (t.view === 'grid') {
+      return bulk + `<div class="cgrid">${rows.map(({ c, s: x }) => `<article class="cc click ctcard" data-act="review-open" data-id="${c.id}" data-s="${esc(x.id)}" tabindex="0" role="button">
+        <div class="ctgt"><span class="rvt" style="--tc:${avColor(x.name)}">${ico(KIND_IC[subKind(x)])}</span><input type="checkbox" data-act="ct-pick" data-k="${esc(ctKey(c, x))}" aria-label="Select ${esc(x.name)}" ${t.sel.has(ctKey(c, x)) ? 'checked' : ''}></div>
+        <b class="cn">${esc(x.name)}</b><small class="muted">${info(x, c)}</small>${who(x)}<small class="muted">${esc(c.name)} · ${esc(ago(x.at))}</small>
+        <div class="chips"><span class="ch ${CT_INT_TONE[rvCol(x)]}">${CT_INT[rvCol(x)]}</span>${chip(clCol(x), CT_CLI, CT_CLI_TONE)}</div></article>`).join('')}</div>`;
+    }
+    const th = (k, l) => `<th scope="col" aria-sort="${t.sort === k ? (t.dir === 'asc' ? 'ascending' : 'descending') : 'none'}"><button type="button" class="ctsort ${t.sort === k ? 'on' : ''}" data-act="ct-sort" data-k="${k}">${l}<span aria-hidden="true">${t.sort === k ? (t.dir === 'asc' ? '↑' : '↓') : '↕'}</span></button></th>`;
+    const all = rows.every(({ c, s }) => t.sel.has(ctKey(c, s)));
+    return bulk + `<section class="card scroll"><table class="stack ctable cttable"><thead><tr><th class="ctck"><input type="checkbox" data-act="ct-all" aria-label="Select all ${rows.length} shown" ${all ? 'checked' : ''}></th>${th('name', 'Video')}${th('creator', 'Creator')}${th('camp', 'Campaign')}${th('at', 'Submitted')}${th('int', 'Internal review')}${th('cli', 'Client approval')}</tr></thead><tbody>${rows.map(({ c, s: x }) => `<tr class="click" data-act="review-open" data-id="${c.id}" data-s="${esc(x.id)}" tabindex="0">
+      <td class="ctck lead"><input type="checkbox" data-act="ct-pick" data-k="${esc(ctKey(c, x))}" aria-label="Select ${esc(x.name)}" ${t.sel.has(ctKey(c, x)) ? 'checked' : ''}></td>
+      <td class="lead"><span class="who"><span class="rvt" style="--tc:${avColor(x.name)}">${ico(KIND_IC[subKind(x)])}</span><span><b class="cn">${esc(x.name)}</b><small class="muted">${info(x, c)}${x.archivedAt ? ' · Archived' : ''}</small></span></span></td>
+      <td data-l="Creator">${who(x)}</td>
+      <td data-l="Campaign"><b class="cn">${esc(c.name)}</b><small class="muted">${esc(c.brandName)}</small></td>
+      <td data-l="Submitted"><b class="dd">${esc(date(x.at, false))}</b><small class="muted">${esc(ago(x.at))}</small></td>
+      <td data-l="Internal review">${chip(rvCol(x), CT_INT, CT_INT_TONE)}</td>
+      <td data-l="Client approval">${chip(clCol(x), CT_CLI, CT_CLI_TONE)}</td></tr>`).join('')}</tbody></table></section>`;
+  }
+  function ctPaint() {
+    const box = $('#ctList');
+    if (!box) return;
+    box.innerHTML = ctList();
+    const n = ctRows().length;
+    const el = $('#ctCount');
+    if (el) el.textContent = plural(n, 'submission');
+  }
+  const csvCell = (v) => { v = String(v == null ? '' : v); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  function ctExport(onlySel) {
+    const t = ct();
+    const rows = ctRows().filter(({ c, s }) => !onlySel || t.sel.has(ctKey(c, s)));
+    const head = ['Title', 'Type', 'Version', 'Creator', 'Campaign', 'Brand', 'Submitted', 'Internal review', 'Client approval', 'Archived'];
+    const lines = [head, ...rows.map(({ c, s: x }) => [x.name, subKind(x), version(c, x), crInfo({ ref: x.ref, name: x.by }).name, c.name, c.brandName, x.at ? new Date(ts(x.at)).toISOString().slice(0, 10) : '', CT_INT[rvCol(x)], clCol(x) ? CT_CLI[clCol(x)] : 'Not sent', x.archivedAt ? 'Yes' : 'No'])];
+    const url = URL.createObjectURL(new Blob(['\ufeff' + lines.map((r) => r.map(csvCell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = `content-submissions-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast(`${plural(rows.length, 'submission')} exported`);
+  }
   const brandWho = (c) => c.approver || c.brandName || 'the brand';
   const stepper = (on) => `<div class="rvsteps">${[['reviews', '1', 'Internal review', 'Staff watch, check the brief, finish the checklist'], ['approvals', '2', 'Client approval', 'The brand approves it or asks for changes']].map(([p, n, t, d], i) => `${i ? `<span class="rvarrow">${ico('ar')}</span>` : ''}<button type="button" class="${on === p ? 'on' : ''}" data-page="${p}"><i>${n}</i><span><b>${t}</b><small>${d}</small></span></button>`).join('')}</div>`;
   function clCard({ c, s: x }) {
@@ -1551,6 +1651,30 @@
       await busy(t, async () => {
         for (const [id, sids] of by) await api(`/api/staff/campaigns/${id}/archive-submissions`, { method: 'POST', body: { sids, archived: true } });
         toast(`${plural(items.length, 'approved submission')} archived`);
+        await refresh();
+      });
+    },
+    'ct-view'(t) {
+      ct().view = t.dataset.k === 'grid' ? 'grid' : 'list';
+      document.querySelectorAll('[data-act="ct-view"]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.k === ct().view)));
+      ctPaint();
+    },
+    'ct-sort'(t) { const x = ct(); x.dir = x.sort === t.dataset.k ? (x.dir === 'asc' ? 'desc' : 'asc') : (t.dataset.k === 'at' ? 'desc' : 'asc'); x.sort = t.dataset.k; ctPaint(); },
+    'ct-pick'(t) { const x = ct(); x.sel.has(t.dataset.k) ? x.sel.delete(t.dataset.k) : x.sel.add(t.dataset.k); ctPaint(); },
+    'ct-all'() { const x = ct(), rows = ctRows(), all = rows.every(({ c, s }) => x.sel.has(ctKey(c, s))); rows.forEach(({ c, s }) => (all ? x.sel.delete(ctKey(c, s)) : x.sel.add(ctKey(c, s)))); ctPaint(); },
+    'ct-clear'() { ct().sel.clear(); ctPaint(); },
+    'ct-export'(t) { ctExport(!!t.dataset.sel); },
+    async 'ct-arch'(t) {
+      const x = ct(), items = ctRows().filter(({ c, s }) => x.sel.has(ctKey(c, s)) && !s.archivedAt && rvCol(s) === 'ok');
+      const skipped = x.sel.size - items.length;
+      if (!items.length) { toast('Only approved submissions can be archived.', true); return; }
+      if (!confirm(`Archive ${plural(items.length, 'approved submission')}? They still count.${skipped ? ` ${skipped} not yet approved will be left as they are.` : ''}`)) return;
+      const by = new Map();
+      items.forEach(({ c, s }) => by.set(c.id, [...(by.get(c.id) || []), s.id]));
+      await busy(t, async () => {
+        for (const [id, sids] of by) await api(`/api/staff/campaigns/${id}/archive-submissions`, { method: 'POST', body: { sids, archived: true } });
+        x.sel.clear();
+        toast(`${plural(items.length, 'submission')} archived`);
         await refresh();
       });
     },
@@ -1903,6 +2027,7 @@
 
   document.addEventListener('change', async (e) => {
     const t = e.target;
+    if (t.id === 'ctc' || t.id === 'cti' || t.id === 'ctl') { const x = ct(); x[{ ctc: 'camp', cti: 'int', ctl: 'cli' }[t.id]] = t.value; ctPaint(); return; }
     if (t.id === 'csort') { ui.csort = t.value; $('#clist').innerHTML = campList(); return; }
     if (t.id === 'assignSel' || t.id === 'linkReport' || t.id === 'shareSel') {
       if (!t.value) return;
@@ -2033,6 +2158,7 @@
 
   let qTimer, cqTimer;
   document.addEventListener('input', (e) => {
+    if (e.target.id === 'ctq') { clearTimeout(cqTimer); cqTimer = setTimeout(() => { ct().q = e.target.value; ctPaint(); }, 120); return; }
     if (e.target.id !== 'cq') return;
     clearTimeout(cqTimer);
     cqTimer = setTimeout(() => { ui.cq = e.target.value; $('#clist').innerHTML = campList(); }, 120);
@@ -2053,7 +2179,7 @@
   /* ---------- boot ---------- */
   (async function boot() {
     const intro = window.BrxIntro; // the BRXDGE workspace intro (intro.js)
-    try { await load(); }
+    try { await load(); } 
     catch (err) {
       if (intro) intro.fail(err.message);
       else document.body.insertAdjacentText('afterbegin', err.message);
