@@ -592,3 +592,20 @@ td .acts{display:flex;gap:8px;justify-content:flex-end}
 .rvarch+em{margin-left:8px!important}
 .rvbtns .btn.bad{color:#FF9A8A;border-color:#6B3A33}
 .rvbtns .btn.bad:hover{background:#3b2522}
+
+/* Content submissions */
+.ctcount{color:var(--mute);font-size:14px;margin-left:auto;white-space:nowrap}
+.ctcount+.vtog{margin-left:0}
+.cttable .ctck{width:44px;padding-right:0}
+.cttable input[type=checkbox],.ctcard input[type=checkbox]{width:18px;height:18px;accent-color:#141414;cursor:pointer}
+.cttable .who{display:flex;align-items:center;gap:10px}
+.cttable .rvt{flex:none}
+.ctsort{font:inherit;font-weight:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit;display:inline-flex;gap:4px;align-items:center;padding:4px 0}
+.ctsort span{opacity:.45;font-size:12px}
+.ctsort.on span{opacity:1}
+.ctbulk{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;padding:10px 14px;background:#141414;color:#fff;border-radius:12px}
+.ctbulk .btn{min-height:36px}
+.ctbulk .lnk{color:#fff;opacity:.8}
+.ctcard{display:grid;gap:6px;align-content:start}
+.ctgt{display:flex;justify-content:space-between;align-items:center}
+.ctcard .who{display:flex;align-items:center;gap:8px}

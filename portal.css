@@ -741,3 +741,7 @@ a.bst:hover{transform:translateY(-3px);border-color:color-mix(in srgb,var(--ink)
 .up-fix .cp-acts{margin-top:10px}
 .vc-a .btn svg,.up-m .btn svg,.up-fix .btn svg{width:16px;height:16px}
 .ctdlg .cp-acts{margin-top:12px}
+
+/* Long file names (no spaces) must wrap inside the activity card instead of spilling out of it */
+.ra{min-width:0;overflow:hidden}
+.ev-tx,.ev-t{min-width:0;overflow-wrap:anywhere;word-break:break-word}
