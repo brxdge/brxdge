@@ -21,6 +21,7 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_COUNT = 1000;
 
 const drive = require('./drive');
+const files = require('./files');
 const SUB_STATES = ['submitted', 'approved', 'changes'];
 
 module.exports = function registerCampaigns(app, { db, requireAuth }) {
@@ -154,6 +155,7 @@ module.exports = function registerCampaigns(app, { db, requireAuth }) {
   });
   app.delete('/api/staff/campaigns/:id', requireAuth, (req, res) => {
     removeCampaign(Number(req.params.id));
+    files.removeCampaign(req.params.id);
     res.json({ ok: true });
   });
 

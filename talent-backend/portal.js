@@ -17,6 +17,7 @@ const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const express = require('express');
 const drive = require('./drive');
+const files = require('./files');
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days, sliding
 const RESET_TTL_MS = 60 * 60 * 1000;               // reset links last 1 hour
@@ -67,7 +68,9 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
     try {
       q.purgeSessions.run(Date.now());
       db.prepare(`DELETE FROM password_resets WHERE expiresAt < ?`).run(Date.now());
-      db.prepare(`DELETE FROM drive_uploads WHERE createdAt < ?`).run(new Date(Date.now() - 7 * 864e5).toISOString());
+      const stale = new Date(Date.now() - 7 * 864e5).toISOString();
+      db.prepare(`SELECT session FROM drive_uploads WHERE createdAt < ?`).all(stale).forEach((u) => files.discard(u.session));
+      db.prepare(`DELETE FROM drive_uploads WHERE createdAt < ?`).run(stale);
     } catch (e) { /* best effort */ }
   }, 60 * 60 * 1000).unref();
 
@@ -149,7 +152,7 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
       };
       if (me) {
         const subs = jsonList(c.submissions).filter((x) => x.ref === me.ref)
-          .map((x) => ({ id: x.id, name: x.name, size: x.size, at: x.at, state: x.state, note: x.note || '', reviewedAt: x.reviewedAt || null }));
+          .map((x) => ({ id: x.id, name: x.name, size: x.size, at: x.at, state: x.state, note: x.note || '', reviewedAt: x.reviewedAt || null, kind: x.kind || 'file', link: x.kind === 'link' ? x.link : '' }));
         mine.push({
           ...item, submitted: me.submitted || 0, approved: me.approved || 0,
           earned: ((me.approved || 0) * (c.payCents || 0)) / 100, submissions: subs,
@@ -180,7 +183,7 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
       kind: 'talent', id: a.id, email: a.email, name: a.name, platform: a.platform, handle: a.handle,
       niche: a.niche, status: a.status, createdAt: a.createdAt, reviewedAt: a.reviewedAt || null,
       passwordChangedAt: a.passwordChangedAt || null, mediaKitRequestedAt: a.mediaKitRequestedAt || null,
-      uploads: drive.enabled() ? { maxBytes: drive.MAX_BYTES, chunk: drive.CHUNK } : null,
+      uploads: drive.enabled() ? { maxBytes: drive.MAX_BYTES, chunk: drive.CHUNK, where: 'drive' } : { maxBytes: files.MAX_BYTES, chunk: files.CHUNK, where: 'server' },
       profile, campaigns, work: talentWork(a),
     };
   }
@@ -392,38 +395,88 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
   // one instead), and the team gets an email.
   const UPLOAD_EXT = /\.(mp4|mov|m4v|webm|avi|mkv|3gp|jpe?g|png|heic|heif|gif|webp|pdf)$/i;
   const fmtSize = (n) => (n >= 1073741824 ? `${(n / 1073741824).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1048576))} MB`);
+  // The campaign a creator is sending to: they must be on it and it must be
+  // live. Answers the request itself (and returns null) when not.
+  function submitTarget(req, res) {
+    const c = db.prepare(`SELECT id, name, status, creators, submissions FROM workspace_campaigns WHERE id = ?`).get(Number(req.params.id));
+    const refs = talentRefs(req.account);
+    const me = c ? jsonList(c.creators).find((x) => refs.has(String(x.ref))) : null;
+    if (!me) { res.status(404).json({ error: 'You\'re not on this campaign anymore.' }); return null; }
+    if (!LIVE_CAMPAIGN.includes(c.status)) { res.status(400).json({ error: c.status === 'completed' ? 'This campaign is finished, so it doesn\'t take new content.' : 'This campaign hasn\'t started yet. You can send content once it\'s live.' }); return null; }
+    return { c, me };
+  }
+  // A new version of one the team asked changes on replaces that one.
+  function replacedId(c, me, id) {
+    if (!id) return null;
+    const old = jsonList(c.submissions).find((x) => x.id === String(id) && x.ref === me.ref);
+    return old && old.state === 'changes' ? old.id : null;
+  }
+  // Adds a submission to a campaign and counts it (unless it replaces one).
+  function recordSubmission(campaignId, ref, entry, replaces, creatorName) {
+    const c = db.prepare(`SELECT id, name, brandName, creators, submissions FROM workspace_campaigns WHERE id = ?`).get(campaignId);
+    if (!c) return null;
+    const creators = jsonList(c.creators), subs = jsonList(c.submissions);
+    const me = creators.find((x) => x.ref === ref);
+    const old = replaces ? subs.find((x) => x.id === replaces && x.state === 'changes') : null;
+    if (old) old.state = 'replaced';
+    else if (me) me.submitted = Math.min((me.submitted || 0) + 1, 1000);
+    subs.push({ id: crypto.randomBytes(8).toString('hex'), ref, by: me ? me.name : creatorName, ...entry, at: nowIso(), state: 'submitted', note: '', replaces: old ? old.id : null });
+    db.prepare(`UPDATE workspace_campaigns SET creators = ?, submissions = ?, updatedAt = ? WHERE id = ?`).run(JSON.stringify(creators), JSON.stringify(subs.slice(-500)), nowIso(), c.id);
+    return { c, newVersion: !!old };
+  }
+
+  // A link instead of a file: the post itself, or a Drive / Dropbox / WeTransfer
+  // link to the video. Works without Google Drive being connected.
+  // POST /api/talent/campaigns/:id/links { url, note, replaces }
+  app.post('/api/talent/campaigns/:id/links', requirePortal('talent'), (req, res) => {
+    if (limited(req, 'upload', 60, 60 * 60 * 1000)) return res.status(429).json({ error: 'Too many submissions in a row. Try again in a little while.' });
+    const t = submitTarget(req, res);
+    if (!t) return;
+    const b = req.body || {};
+    let url = clean(b.url, 1000);
+    if (url && !/^[a-z][a-z0-9+.-]*:/i.test(url)) url = `https://${url}`;
+    let u = null;
+    try { u = new URL(url); } catch (e) { /* not a link */ }
+    if (!u || !/^https?:$/.test(u.protocol) || !u.hostname.includes('.')) return res.status(400).json({ error: 'Paste the link to your post or video.', field: 'url' });
+    const note = clean(b.note, 500);
+    const host = u.hostname.replace(/^(www|m|vm|vt)\./, '');
+    const rec = recordSubmission(t.c.id, t.me.ref, { name: `Link · ${(host + u.pathname.replace(/\/$/, '')).slice(0, 48)}`, size: 0, mime: '', kind: 'link', link: u.toString(), creatorNote: note }, replacedId(t.c, t.me, b.replaces), req.account.name);
+    notifyStaff(`${req.account.name} sent ${rec.newVersion ? 'a new link' : 'a link'} for ${rec.c.name}`, `${req.account.name} sent a link for the ${rec.c.name} campaign (${rec.c.brandName}):\n${u.toString()}${note ? `\n\nTheir note: ${note}` : ''}\n\nApprove it or ask for changes in the Campaign Workspace under Campaigns: ${req.protocol}://${req.get('host')}/staff`);
+    res.json({ done: true, account: talentPublic(q.talentById.get(req.account.id)) });
+  });
+
   app.post('/api/talent/campaigns/:id/uploads', requirePortal('talent'), async (req, res) => {
     if (limited(req, 'upload', 60, 60 * 60 * 1000)) return res.status(429).json({ error: 'Too many uploads in a row. Try again in a little while.' });
-    if (!drive.enabled()) return res.status(503).json({ error: 'Uploads aren\'t turned on yet. Send your content to your BRXDGE manager for now.' });
-    const a = req.account;
-    const c = db.prepare(`SELECT id, name, status, creators, submissions FROM workspace_campaigns WHERE id = ?`).get(Number(req.params.id));
-    const refs = talentRefs(a);
-    const me = c ? jsonList(c.creators).find((x) => refs.has(String(x.ref))) : null;
-    if (!me) return res.status(404).json({ error: 'You\'re not on this campaign anymore.' });
-    if (!LIVE_CAMPAIGN.includes(c.status)) return res.status(400).json({ error: c.status === 'completed' ? 'This campaign is finished, so it doesn\'t take new uploads.' : 'This campaign hasn\'t started yet. You can upload once it\'s live.' });
+    const onDrive = drive.enabled();
+    const MAX = onDrive ? drive.MAX_BYTES : files.MAX_BYTES;
+    const t = submitTarget(req, res);
+    if (!t) return;
+    const { c, me } = t;
     const b = req.body || {};
     const name = clean(b.name, 200).replace(/[\\/]+/g, '-');
     const size = Number(b.size);
     const mime = clean(b.type, 100);
     if (!name || !Number.isInteger(size) || size <= 0) return res.status(400).json({ error: 'Choose a file to upload.' });
-    if (size > drive.MAX_BYTES) return res.status(400).json({ error: `That file is ${fmtSize(size)}. The most you can upload at once is ${fmtSize(drive.MAX_BYTES)}.` });
+    if (size > MAX) return res.status(400).json({ error: `That file is ${fmtSize(size)}. The most you can upload at once is ${fmtSize(MAX)}.` });
     if (!/^(video|image)\//.test(mime) && mime !== 'application/pdf' && !UPLOAD_EXT.test(name)) return res.status(400).json({ error: 'Upload a video, photo or PDF.' });
-    let replaces = null;
-    if (b.replaces) {
-      const old = jsonList(c.submissions).find((x) => x.id === String(b.replaces) && x.ref === me.ref);
-      if (old && old.state === 'changes') replaces = old.id;
-    }
+    const replaces = replacedId(c, me, b.replaces);
     try {
-      const folder = await drive.creatorFolder(db, c.id, me.ref);
-      if (!folder) return res.status(404).json({ error: 'You\'re not on this campaign anymore.' });
-      const session = await drive.startUpload({ name: `${nowIso().slice(0, 10)} ${name}`, mime: mime || 'application/octet-stream', size, parent: folder });
+      let session;
+      if (onDrive) {
+        const folder = await drive.creatorFolder(db, c.id, me.ref);
+        if (!folder) return res.status(404).json({ error: 'You\'re not on this campaign anymore.' });
+        session = await drive.startUpload({ name: `${nowIso().slice(0, 10)} ${name}`, mime: mime || 'application/octet-stream', size, parent: folder });
+      } else {
+        session = files.start({ campaignId: c.id, name, size });
+      }
       const id = crypto.randomBytes(16).toString('hex');
       db.prepare(`INSERT INTO drive_uploads (id, accountId, campaignId, ref, session, name, size, mime, replaces, received, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`)
-        .run(id, a.id, c.id, me.ref, session, name, size, mime, replaces, nowIso());
+        .run(id, req.account.id, c.id, me.ref, session, name, size, mime, replaces, nowIso());
       res.json({ id, chunk: drive.CHUNK });
     } catch (e) {
       console.error('upload start failed:', e.message);
-      res.status(502).json({ error: 'We couldn\'t reach Google Drive. Try again in a minute.' });
+      if (e.code === 'FULL') return res.status(507).json({ error: 'We can\'t take big files right now. Send a link instead, or tell your BRXDGE manager.' });
+      res.status(502).json({ error: onDrive ? 'We couldn\'t reach Google Drive. Try again in a minute.' : 'We couldn\'t save that file. Try again in a minute.' });
     }
   });
 
@@ -435,16 +488,17 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
     if (start !== u.received) return res.status(409).json({ error: 'Out of step.', next: u.received });
     const last = start + buf.length === u.size;
     if (!buf.length || start + buf.length > u.size || (!last && buf.length % (256 * 1024) !== 0)) return res.status(400).json({ error: 'That part of the file isn\'t the right size. Start the upload again.' });
+    const local = files.isLocal(u.session);
     let r;
     try {
-      r = await drive.sendPiece(u.session, buf, start, u.size);
+      r = local ? files.piece(u.session, buf, start, u.size) : await drive.sendPiece(u.session, buf, start, u.size);
     } catch (e) {
       console.error('upload piece failed:', e.message, e.detail || '');
       if (e.status === 404 || e.status === 410) {
         db.prepare(`DELETE FROM drive_uploads WHERE id = ?`).run(u.id);
         return res.status(410).json({ error: 'This upload has expired. Start it again.' });
       }
-      return res.status(502).json({ error: 'Google Drive didn\'t take that part.', next: u.received, retry: true });
+      return res.status(502).json({ error: local ? 'The server didn\'t save that part.' : 'Google Drive didn\'t take that part.', next: u.received, retry: true });
     }
     if (!r.done) {
       db.prepare(`UPDATE drive_uploads SET received = ? WHERE id = ?`).run(r.next, u.id);
@@ -452,21 +506,46 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
     }
     // all there: add it to the campaign
     db.prepare(`DELETE FROM drive_uploads WHERE id = ?`).run(u.id);
-    const c = db.prepare(`SELECT id, name, brandName, creators, submissions FROM workspace_campaigns WHERE id = ?`).get(u.campaignId);
-    if (c) {
-      const creators = jsonList(c.creators), subs = jsonList(c.submissions);
-      const me = creators.find((x) => x.ref === u.ref);
-      const old = u.replaces ? subs.find((x) => x.id === u.replaces && x.state === 'changes') : null;
-      if (old) old.state = 'replaced';
-      else if (me) me.submitted = Math.min((me.submitted || 0) + 1, 1000);
-      subs.push({
-        id: crypto.randomBytes(8).toString('hex'), ref: u.ref, by: me ? me.name : req.account.name, name: u.name, size: u.size, mime: u.mime,
-        fileId: r.file.id, link: r.file.webViewLink || `https://drive.google.com/file/d/${r.file.id}/view`, at: nowIso(), state: 'submitted', note: '', replaces: old ? old.id : null,
-      });
-      db.prepare(`UPDATE workspace_campaigns SET creators = ?, submissions = ?, updatedAt = ? WHERE id = ?`).run(JSON.stringify(creators), JSON.stringify(subs.slice(-500)), nowIso(), c.id);
-      notifyStaff(`${req.account.name} sent ${old ? 'a new version' : 'content'} for ${c.name}`, `${req.account.name} uploaded ${u.name} (${fmtSize(u.size)}) for the ${c.name} campaign (${c.brandName}).\n\nIt's in the campaign's Google Drive folder. Approve it or ask for changes in the Campaign Workspace under Campaigns: ${req.protocol}://${req.get('host')}/staff`);
-    }
+    const rec = recordSubmission(u.campaignId, u.ref, local
+      ? { name: u.name, size: u.size, mime: u.mime, kind: 'file', storage: 'server', fileKey: r.file.key, link: '' }
+      : { name: u.name, size: u.size, mime: u.mime, kind: 'file', fileId: r.file.id, link: r.file.webViewLink || `https://drive.google.com/file/d/${r.file.id}/view` }, u.replaces, req.account.name);
+    if (!rec && local) files.removeFile(r.file.key);
+    if (rec) notifyStaff(`${req.account.name} sent ${rec.newVersion ? 'a new version' : 'content'} for ${rec.c.name}`, `${req.account.name} uploaded ${u.name} (${fmtSize(u.size)}) for the ${rec.c.name} campaign (${rec.c.brandName}).\n\n${local ? 'Open the file from the campaign\'s Submissions section' : 'It\'s in the campaign\'s Google Drive folder'}. Approve it or ask for changes in the Campaign Workspace under Campaigns: ${req.protocol}://${req.get('host')}/staff`);
     res.json({ done: true, account: talentPublic(q.talentById.get(req.account.id)) });
+  });
+
+  // ---- the team opening a file kept on the server (no Google Drive) ----
+  // The page can't send its sign-in with a plain link or a video player, so
+  // staff ask for a link that works for 15 minutes (POST), then open it (GET).
+  const FILE_SECRET = crypto.randomBytes(32);
+  const fileSig = (cid, sid, exp) => crypto.createHmac('sha256', FILE_SECRET).update(`${cid}.${sid}.${exp}`).digest('hex');
+  const findSub = (cid, sid) => {
+    const c = db.prepare(`SELECT id, submissions FROM workspace_campaigns WHERE id = ?`).get(Number(cid));
+    const sub = c ? jsonList(c.submissions).find((x) => x.id === String(sid)) : null;
+    return sub && sub.fileKey ? sub : null;
+  };
+  app.post('/api/staff/campaigns/:id/submissions/:sid/file-link', requireAuth, (req, res) => {
+    const sub = findSub(req.params.id, req.params.sid);
+    if (!sub) return res.status(404).json({ error: 'That file is no longer here.' });
+    const exp = Date.now() + 15 * 60 * 1000;
+    res.json({ url: `/api/submission-file/${Number(req.params.id)}/${encodeURIComponent(sub.id)}?exp=${exp}&sig=${fileSig(Number(req.params.id), sub.id, exp)}` });
+  });
+  app.get('/api/submission-file/:id/:sid', (req, res) => {
+    const exp = Number(req.query.exp), sig = String(req.query.sig || '');
+    const want = fileSig(Number(req.params.id), req.params.sid, exp);
+    const ok = Number.isFinite(exp) && exp > Date.now() && sig.length === want.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(want));
+    if (!ok) return res.status(403).type('text/plain').send('This link has expired. Open the file again from the campaign.');
+    const sub = findSub(req.params.id, req.params.sid);
+    const file = sub && files.abs(sub.fileKey);
+    if (!file) return res.status(404).type('text/plain').send('That file is no longer here.');
+    res.set({
+      'Content-Type': files.typeOf(sub.fileKey),
+      'Content-Disposition': `${req.query.dl ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(sub.name).replace(/['()]/g, escape)}`,
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': 'sandbox',
+      'Cache-Control': 'private, no-store',
+    });
+    res.sendFile(file, (e) => { if (e && !res.headersSent) res.status(404).type('text/plain').send('That file is no longer here.'); });
   });
 
   // ======================= SIGNED-IN: BRAND =======================

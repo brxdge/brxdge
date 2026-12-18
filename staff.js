@@ -649,7 +649,7 @@
   // uploads from creators the team hasn't answered yet
   function subMark(c) {
     const n = (c.submissions || []).filter((x) => x.state === 'submitted').length;
-    return n ? `<span class="rvm b">${plural(n, 'upload')} to review</span>` : '';
+    return n ? `<span class="rvm b">${plural(n, 'submission')} to review</span>` : '';
   }
   function reviewMark(c) {
     const r = lastReview(c);
@@ -767,7 +767,7 @@
       const who = crInfo({ ref: x.ref, name: x.by });
       const link = safeUrl(x.link);
       return `<div class="sub" id="sub-${esc(x.id)}">
-        <div class="sub-hd">${av(who.name, who.photo, 's')}<div class="info">${link ? `<a href="${esc(link)}" target="_blank" rel="noopener">${esc(x.name)}${ico('ext')}</a>` : `<b>${esc(x.name)}</b>`}<small>${esc([who.name, fmtSize(x.size || 0), ago(x.at), x.replaces ? 'new version' : ''].filter(Boolean).join(' · '))}</small></div><span class="ch ${SUBST[x.state][1]}">${SUBST[x.state][0]}</span></div>
+        <div class="sub-hd">${av(who.name, who.photo, 's')}<div class="info">${link ? `<a href="${esc(link)}" target="_blank" rel="noopener">${esc(x.name)}${ico('ext')}</a>` : x.fileKey ? `<button type="button" class="nm" data-act="sub-file" data-id="${c.id}" data-s="${esc(x.id)}">${esc(x.name)}${ico('ext')}</button>` : `<b>${esc(x.name)}</b>`}<small>${esc([who.name, x.kind === 'link' ? 'link' : fmtSize(x.size || 0), ago(x.at), x.replaces ? 'new version' : ''].filter(Boolean).join(' · '))}${x.fileKey ? ` · <button type="button" class="nm dl" data-act="sub-file" data-dl="1" data-id="${c.id}" data-s="${esc(x.id)}">Download</button>` : ''}</small>${x.kind === 'link' && x.creatorNote ? `<small class="sub-cn">“${esc(x.creatorNote)}”</small>` : ''}</div><span class="ch ${SUBST[x.state][1]}">${SUBST[x.state][0]}</span></div>
         ${x.state === 'changes' && x.note ? `<p class="sub-note"><b>You asked:</b> ${esc(x.note)}</p>` : ''}
         <div class="sub-acts">${x.state === 'approved'
           ? `<button class="btn sm" type="button" data-act="sub-state" data-id="${c.id}" data-s="${esc(x.id)}" data-k="submitted">Undo approval</button>`
@@ -781,9 +781,9 @@
       ? `<div class="driverow">${ico('dr')}<span><b>Google Drive folder</b><small>Uploads land here, in a folder for each creator.</small></span><a class="btn sm" href="${esc(safeUrl(c.driveFolderUrl))}" target="_blank" rel="noopener">Open in Drive ${ico('ext')}</a></div>`
       : D.driveEnabled
         ? `<div class="driverow warn">${ico('dr')}<span><b>No Drive folder yet</b><small>${c.driveError ? 'Google Drive didn’t make it when the campaign was added.' : 'It’s made when the first creator uploads, or you can make it now.'}</small></span><button class="btn sm" type="button" data-act="camp-drive" data-id="${c.id}">Make the folder</button></div>`
-        : `<div class="driverow off">${ico('dr')}<span><b>Google Drive isn’t connected yet</b><small>Once it is, each campaign gets its own Drive folder and creators upload their content from their account.</small></span></div>`;
+        : `<div class="driverow off">${ico('dr')}<span><b>Google Drive isn’t connected</b><small>Creators can upload videos and photos, or send a link. Files are kept on the BRXDGE server for now. Connect Drive to get a folder for each campaign.</small></span></div>`;
     const subsSec = `<div class="dsec" id="subsSec"><h4>Submissions <span class="cnt">${subs.length}</span>${waiting ? `<span class="ch b">${waiting} to review</span>` : ''}</h4>${driveRow}
-        ${subs.length ? `<div class="subs">${subs.map(subRow).join('')}</div>` : `<p class="muted" style="font-size:14px">${D.driveEnabled ? (LIVE.includes(c.status) ? 'Nothing yet. Creators on it upload from their account.' : 'Creators can upload once the campaign is live.') : 'Nothing yet.'}</p>`}
+        ${subs.length ? `<div class="subs">${subs.map(subRow).join('')}</div>` : `<p class="muted" style="font-size:14px">${LIVE.includes(c.status) ? 'Nothing yet. Creators on it send their content from their account.' : 'Creators can send content once the campaign is live.'}</p>`}
        </div>`;
     const revs = (c.brandReviews || []).slice().reverse();
     const rv = (r) => `<div class="rv ${r.state === 'approved' ? 'g' : 'a'}"><span><b>${r.state === 'approved' ? 'Approved' : 'Asked for changes'}</b> · ${esc(r.by)}</span><small>${esc(date(r.at))}</small>${r.note ? `<p>${esc(r.note)}</p>` : ''}</div>`;
@@ -1172,6 +1172,15 @@
         await api(`/api/staff/campaigns/${t.dataset.id}/drive`, { method: 'POST' });
         toast('Drive folder made'); await refresh();
       });
+    },
+    async 'sub-file'(t) {
+      // a file kept on the server: ask for a link that works for a few minutes, then open it
+      const win = t.dataset.dl ? null : window.open('', '_blank');
+      try {
+        const r = await api(`/api/staff/campaigns/${t.dataset.id}/submissions/${encodeURIComponent(t.dataset.s)}/file-link`, { method: 'POST' });
+        const url = `${API}${r.url}${t.dataset.dl ? '&dl=1' : ''}`;
+        if (win) win.location.href = url; else location.href = url;
+      } catch (e) { if (win) win.close(); toast(e.message || 'Could not open that file.'); }
     },
     async 'sub-state'(t) {
       const k = t.dataset.k;
