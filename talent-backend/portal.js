@@ -245,7 +245,7 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
     // a report linked to one of their campaigns opens from the campaign
     const viaCampaign = new Set(campaigns.map((c) => c.report && c.report.id).filter(Boolean));
     return {
-      kind: 'brand', id: a.id, email: a.email, contactName: a.contactName, brandName: a.brandName,
+      kind: 'brand', id: a.id, email: a.email, contactName: a.contactName, brandName: a.brandName, createdAt: a.createdAt,
       campaigns, reports: brandReports(a).filter((r) => !viaCampaign.has(r.id)),
     };
   }
