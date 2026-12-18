@@ -1241,12 +1241,10 @@
       let host = ''; try { host = new URL(x.link).hostname.replace(/^www\./, ''); } catch (e) { /* not a link */ }
       media = `<div class="rvm card-like">${ico('ln')}<b>${esc(host || 'Link')}</b><p>A link to ${esc(who.name)}’s post or video. It opens in a new tab.</p></div>`;
       actions = link ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener">${ico('ext')}Open link</a>` : '';
-    } else if (x.fileKey) {
+    } else if (x.fileKey || x.fileId) {
+      // played through the server, from its own storage or from Drive
       media = `<div class="rvm" id="rvMedia"><p class="rvwait">Loading…</p></div>`;
-      actions = `<button class="btn" type="button" data-act="sub-file" data-dl="1" data-id="${c.id}" data-s="${esc(x.id)}">${ico('dn')}Download</button>`;
-    } else if (x.fileId) {
-      media = `<div class="rvm"><iframe src="https://drive.google.com/file/d/${encodeURIComponent(x.fileId)}/preview" allow="autoplay" title="Preview of ${esc(x.name)}"></iframe></div>`;
-      actions = link ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener">${ico('dr')}Open in Drive</a>` : '';
+      actions = `<button class="btn" type="button" data-act="sub-file" data-dl="1" data-id="${c.id}" data-s="${esc(x.id)}">${ico('dn')}Download</button>${x.fileId && link ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener">${ico('dr')}Open in Drive</a>` : ''}`;
     } else media = `<div class="rvm card-like">${ico('fi')}<b>${esc(x.name)}</b><p>This file is no longer here.</p></div>`;
 
     const done = checks.filter((t) => r.checked.includes(t)).length;
@@ -1335,7 +1333,7 @@
       </div></div>`;
     showDrawer(drawerHtml(esc(x.name), `${esc(c.brandName)} · ${esc(c.name)} · Version ${version(c, x)}`, body, ''));
     // a file kept on the server plays here, with a link that works for a few minutes
-    if (x.fileKey) {
+    if (x.fileKey || x.fileId) {
       rvFileUrl(c, x).then((url) => {
         const box = $('#rvMedia');
         if (!box || ui.drawer.sid !== x.id) return;

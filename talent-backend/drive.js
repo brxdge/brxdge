@@ -200,7 +200,13 @@ function creatorFolder(db, id, ref) {
   });
 }
 
+// A file's bytes (the whole file, or just the part a Range header asks for,
+// which is how a video player seeks). Returns the fetch Response, to stream.
+async function download(id, range) {
+  return call('GET', `/drive/v3/files/${encodeURIComponent(id)}`, { query: { alt: 'media' }, headers: range ? { Range: range } : {} });
+}
+
 module.exports = {
-  enabled, createFolder, rename, startUpload, sendPiece, campaignFolder, creatorFolder, campaignFolderName,
+  enabled, download, createFolder, rename, startUpload, sendPiece, campaignFolder, creatorFolder, campaignFolderName,
   CHUNK, MAX_BYTES, root: () => ROOT,
 };
