@@ -114,9 +114,11 @@
   let savedView = 'list';
   try { savedView = localStorage.getItem(VIEW_KEY) === 'grid' ? 'grid' : 'list'; } catch (e) { /* storage blocked */ }
   // cq/csort/cview: the Campaigns page's own search box, sort and list/grid view
-  const ui = { page: 'overview', rc: 'all', q: '', f: { creators: 'all', brands: 'all', campaigns: 'all', ov: 'all' }, ovAll: false, cq: '', csort: 'deadline', cview: savedView, drawer: null };
-  const PAGES = ['overview', 'creators', 'brands', 'campaigns', 'reviews', 'approvals', 'reports', 'inbox', 'team'];
-  const TITLES = { overview: 'Overview', creators: 'Creators and pages', brands: 'Brands', campaigns: 'Campaigns', reviews: 'Internal reviews', approvals: 'Client approvals', reports: 'Reports', inbox: 'Inbox', team: 'Team', search: 'Search' };
+  const ui = { page: 'overview', rc: 'all', q: '', f: { creators: 'all', brands: 'all', campaigns: 'all', ov: 'all' }, ovAll: false, showArch: false, cq: '', csort: 'deadline', cview: savedView, drawer: null,
+    // the Content page's own search, filters, sort, view and ticked rows
+    ct: { q: '', camp: 'all', int: 'any', cli: 'any', sort: 'at', dir: 'desc', view: 'list', sel: new Set() } };
+  const PAGES = ['overview', 'creators', 'brands', 'campaigns', 'content', 'reviews', 'approvals', 'reports', 'inbox', 'team'];
+  const TITLES = { overview: 'Overview', creators: 'Creators and pages', brands: 'Brands', campaigns: 'Campaigns', content: 'Content submissions', reviews: 'Internal reviews', approvals: 'Client approvals', reports: 'Reports', inbox: 'Inbox', team: 'Team', search: 'Search' };
 
   async function load() {
     const [w, campaigns] = await Promise.all([api('/api/staff/workspace'), api('/api/staff/campaigns')]);
@@ -355,33 +357,53 @@
         + (shown.length ? `<div class="cgrid">${cards}</div>` : `<section class="card">${empty('No brand logins here', D.brands.length ? 'Nothing matches this view.' : 'Add a login so a brand can review its campaigns.', 'br')}</section>`);
     },
 
+    content() {
+      const every = rvItems();
+      const camps = D.campaigns.filter((c) => (c.submissions || []).some((x) => x.state !== 'replaced'));
+      const o = (k, l, cur) => `<option value="${esc(k)}" ${cur === k ? 'selected' : ''}>${esc(l)}</option>`;
+      const sel = (id, label, opts, cur) => `<select id="${id}" class="csort" aria-label="${label}">${opts.map(([k, l]) => o(k, l, cur)).join('')}</select>`;
+      const t = ct();
+      const sub = !every.length ? 'Every video, photo and link creators send shows up here.' : 'Every video, photo and link from creators, with where it is in internal review and with the brand.';
+      if (!every.length) return hello('Content submissions', sub) + `<div class="card empty-state">${ico('pl')}<b>No submissions yet</b><p>When a creator sends a video, photo or link from their account, it lands here.</p></div>`;
+      return hello('Content submissions', sub, `<button class="btn" type="button" data-act="ct-export">${ico('dn')} Export</button>`)
+        + `<div class="ctools"><label class="csrch">${ico('sr')}<input id="ctq" type="search" placeholder="Search title, creator, campaign" aria-label="Search submissions" autocomplete="off" value="${esc(t.q)}"></label>`
+        + sel('ctc', 'Campaign', [['all', 'All campaigns'], ...camps.map((c) => [String(c.id), `${c.name} · ${c.brandName}`])], t.camp)
+        + sel('cti', 'Internal review', [['any', 'Internal: any'], ...RV_COLS.map(([k, l]) => [k, `Internal: ${l}`])], t.int)
+        + sel('ctl', 'Client approval', [['any', 'Client: any'], ['none', 'Client: Not sent'], ...CL_COLS.map(([k, l]) => [k, `Client: ${l}`])], t.cli)
+        + `<span class="ctcount" id="ctCount" aria-live="polite"></span>`
+        + `<div class="vtog" role="group" aria-label="View">${[['list', 'List', 'ls'], ['grid', 'Grid', 'ov']].map(([k, l, i]) => `<button type="button" data-act="ct-view" data-k="${k}" aria-pressed="${t.view === k}" aria-label="${l} view" title="${l} view">${ico(i)}</button>`).join('')}</div></div>`
+        + `<div id="ctList">${ctList()}</div>`;
+    },
+
     reviews() {
-      const all = rvItems();
+      const every = rvItems();
+      const all = boardItems(every);
       const items = ui.rc === 'all' ? all : all.filter(({ c }) => String(c.id) === ui.rc);
       const waiting = items.filter(({ s }) => s.state === 'submitted').length;
       const camps = D.campaigns.filter((c) => (c.submissions || []).some((x) => x.state !== 'replaced'));
-      const sub = !all.length ? 'Everything creators send you shows up here, to check against the brief before it counts.'
+      const sub = !every.length ? 'Everything creators send you shows up here, to check against the brief before it counts.'
         : waiting ? `${plural(waiting, 'submission')} waiting. Check each one against the brief before it counts.` : 'Nothing waiting. You are all caught up.';
-      const tools = camps.length > 1 ? `<div class="rvtools"><select id="rvc" aria-label="Show submissions for">${[['all', 'All campaigns'], ...camps.map((c) => [String(c.id), `${c.name} · ${c.brandName}`])].map(([k, l]) => `<option value="${esc(k)}" ${ui.rc === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>` : '';
-      if (!all.length) return hello('Internal reviews', sub) + stepper('reviews') + `<div class="card empty-state">${ico('rv')}<b>No submissions yet</b><p>When a creator sends a video, photo or link from their account, it lands here as “Not started”.</p></div>`;
+      const tools = toolbar(camps.length > 1 ? `<select id="rvc" aria-label="Show submissions for">${[['all', 'All campaigns'], ...camps.map((c) => [String(c.id), `${c.name} · ${c.brandName}`])].map(([k, l]) => `<option value="${esc(k)}" ${ui.rc === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>` : '', every);
+      if (!every.length) return hello('Internal reviews', sub) + stepper('reviews') + `<div class="card empty-state">${ico('rv')}<b>No submissions yet</b><p>When a creator sends a video, photo or link from their account, it lands here as “Not started”.</p></div>`;
       return hello('Internal reviews', sub) + stepper('reviews') + tools + `<div class="rvboard">${RV_COLS.map(([k, l, tone]) => {
         const col = items.filter(({ s }) => rvCol(s) === k);
-        return `<section class="rvcol" aria-label="${l}"><header><span class="dotc ${tone}"></span><b>${l}</b><em>${col.length}</em></header>${col.length ? col.map(rvCard).join('') : '<div class="rvnone">Nothing here</div>'}</section>`;
+        return `<section class="rvcol" aria-label="${l}"><header><span class="dotc ${tone}"></span><b>${l}</b>${archAll(k === 'ok' ? col : [], 'reviews')}<em>${col.length}</em></header>${col.length ? col.map(rvCard).join('') : '<div class="rvnone">Nothing here</div>'}</section>`;
       }).join('')}</div>`;
     },
     approvals() {
-      const all = clItems();
+      const every = clItems();
+      const all = boardItems(every);
       const items = ui.rc === 'all' ? all : all.filter(({ c }) => String(c.id) === ui.rc);
       const open = items.filter(({ s }) => ['wait', 'late'].includes(clCol(s))).length;
       const late = items.filter(({ s }) => clCol(s) === 'late').length;
-      const sub = !all.length ? 'Send submissions you approved to the brand from Internal reviews. Their answers are recorded here.'
+      const sub = !every.length ? 'Send submissions you approved to the brand from Internal reviews. Their answers are recorded here.'
         : open ? `${plural(open, 'submission')} waiting on a brand${late ? `, ${late} overdue` : ''}. Answers are recorded when the brand replies in their login.` : 'No brand is keeping you waiting.';
       const camps = D.campaigns.filter((c) => (c.submissions || []).some((x) => x.client && x.state !== 'replaced'));
-      const tools = camps.length > 1 ? `<div class="rvtools"><select id="rvc" aria-label="Show submissions for">${[['all', 'All campaigns'], ...camps.map((c) => [String(c.id), `${c.name} · ${c.brandName}`])].map(([k, l]) => `<option value="${esc(k)}" ${ui.rc === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>` : '';
-      if (!all.length) return hello('Client approvals', sub) + stepper('approvals') + `<div class="card empty-state">${ico('ca')}<b>Nothing sent to a brand yet</b><p>Approve a submission in Internal reviews, then use “Send to client”. The brand gets an email and answers from their account.</p><button class="btn dk" type="button" data-page="reviews">Go to Internal reviews</button></div>`;
+      const tools = toolbar(camps.length > 1 ? `<select id="rvc" aria-label="Show submissions for">${[['all', 'All campaigns'], ...camps.map((c) => [String(c.id), `${c.name} · ${c.brandName}`])].map(([k, l]) => `<option value="${esc(k)}" ${ui.rc === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>` : '', every);
+      if (!every.length) return hello('Client approvals', sub) + stepper('approvals') + `<div class="card empty-state">${ico('ca')}<b>Nothing sent to a brand yet</b><p>Approve a submission in Internal reviews, then use “Send to client”. The brand gets an email and answers from their account.</p><button class="btn dk" type="button" data-page="reviews">Go to Internal reviews</button></div>`;
       return hello('Client approvals', sub) + stepper('approvals') + tools + `<div class="rvboard">${CL_COLS.map(([k, l, tone]) => {
         const col = items.filter(({ s }) => clCol(s) === k).sort((a, b) => ts(b.s.client.sentAt) - ts(a.s.client.sentAt));
-        return `<section class="rvcol" aria-label="${l}"><header><span class="dotc ${tone}"></span><b>${l}</b><em>${col.length}</em></header>${col.length ? col.map(clCard).join('') : '<div class="rvnone">Nothing here</div>'}</section>`;
+        return `<section class="rvcol" aria-label="${l}"><header><span class="dotc ${tone}"></span><b>${l}</b>${archAll(k === 'ok' ? col : [], 'approvals')}<em>${col.length}</em></header>${col.length ? col.map(clCard).join('') : '<div class="rvnone">Nothing here</div>'}</section>`;
       }).join('')}</div>`;
     },
     campaigns() {
@@ -397,6 +419,10 @@
     },
 
     reports() {
+      const tab = ui.q ? 'brand' : rpt.tab;
+      const tabs = `<div class="rtabs" role="tablist">${[['perf', 'Performance'], ['brand', 'Brand reports']].map(([k, l]) => `<button type="button" role="tab" data-act="rp-tab" data-k="${k}" aria-selected="${tab === k}" class="${tab === k ? 'on' : ''}">${l}${k === 'brand' ? `<em>${D.reports.length}</em>` : ''}</button>`).join('')}</div>`;
+      const ranges = tab === 'perf' ? `<div class="filters" role="group" aria-label="Period">${[['30', 'Last 30 days'], ['90', 'Last 90 days'], ['all', 'All time']].map(([k, l]) => `<button type="button" data-act="rp-range" data-k="${k}" class="${rpt.range === k ? 'on' : ''}" aria-pressed="${rpt.range === k}">${l}</button>`).join('')}</div>` : '';
+      if (tab === 'perf') return hello('Reports', 'How your campaigns, creators and brands are performing. The brand reports you share with a passcode are under Brand reports.') + `<div class="rbar">${tabs}${ranges}</div>` + perfView();
       const list = D.reports.filter(rMatch).sort((a, b) => ts(b.updatedAt) - ts(a.updatedAt));
       const cards = list.map((r) => {
         const logins = D.brands.filter((b) => bReportIds(b).includes(r.id)).length;
@@ -411,7 +437,7 @@
           <div class="acts"><button class="btn dk sm" type="button" data-act="report-open" data-id="${esc(r.id)}">Open report</button><button class="btn sm" type="button" data-act="report-copy" data-id="${esc(r.id)}">Copy link</button></div>
         </article>`;
       }).join('');
-      return hello('Reports', ui.q ? `Results for “${esc(ui.q)}”` : 'Every brand report: who posted, and who can open it.', btnAdd('report'))
+      return hello('Reports', ui.q ? `Results for “${esc(ui.q)}”` : 'Every brand report: who posted, and who can open it.', btnAdd('report')) + `<div class="rbar">${tabs}</div>`
         + (list.length ? `<div class="cgrid">${cards}</div>` : `<section class="card">${empty('No reports here', D.reports.length ? 'No reports match your search.' : 'Add a brand report to share a campaign’s results with the brand.', 'rp')}</section>`);
     },
 
@@ -481,25 +507,135 @@
 
   /* ======================= SHELL ======================= */
   function nav() {
-    const items = [
-      ['overview', 'Overview', 'ov'],
-      ['creators', 'Creators and pages', 'cr', D.pending.length, true],
-      ['brands', 'Brands', 'br', D.brands.filter((b) => b.active).length],
-      ['campaigns', 'Campaigns', 'cp', D.campaigns.filter((c) => LIVE.includes(c.status)).length],
-      ['reviews', 'Internal reviews', 'rv', D.toReview.length, true],
-      ['approvals', 'Client approvals', 'ca', D.clientTodo.length, true],
-      ['reports', 'Reports', 'rp', D.reports.length],
-      ['inbox', 'Inbox', 'in', D.messages.filter((m) => ts(m.receivedAt) > seenAt()).length, true],
-      ['team', 'Team', 'tm'],
+    // grouped by the job: the work on campaigns in the order it flows, then people, then what is shared and said.
+    // A highlighted number is something for you to do; a muted one is just a total.
+    const groups = [
+      ['', [['overview', 'Overview', 'ov']]],
+      ['Campaigns', [
+        ['campaigns', 'Campaigns', 'cp', D.campaigns.filter((c) => LIVE.includes(c.status)).length],
+        ['content', 'Content submissions', 'pl', rvItems().filter(({ s }) => !s.archivedAt).length],
+        ['reviews', 'Internal reviews', 'rv', D.toReview.length, true],
+        ['approvals', 'Client approvals', 'ca', D.clientTodo.length, true],
+      ]],
+      ['People', [
+        ['creators', 'Creators and pages', 'cr', D.pending.length, true],
+        ['brands', 'Brands', 'br', D.brands.filter((b) => b.active).length],
+      ]],
+      ['Sharing', [
+        ['reports', 'Reports', 'rp', D.reports.length],
+        ['inbox', 'Inbox', 'in', D.messages.filter((m) => ts(m.receivedAt) > seenAt()).length, true],
+      ]],
+      ['Workspace', [['team', 'Team', 'tm']]],
     ];
     const cur = ui.page === 'search' ? '' : ui.page;
-    $('#nav').innerHTML = items.map(([p, l, i, n, hot]) => `<button type="button" class="${cur === p ? 'on' : ''}" data-page="${p}" ${cur === p ? 'aria-current="page"' : ''}>${ico(i)}${l}${n ? `<span class="n ${hot ? 'hot' : ''}">${n}</span>` : ''}</button>`).join('');
+    const item = ([p, l, i, n, hot]) => `<button type="button" class="${cur === p ? 'on' : ''}" data-page="${p}" ${cur === p ? 'aria-current="page"' : ''}>${ico(i)}${l}${n ? `<span class="n ${hot ? 'hot' : ''}">${n}</span>` : ''}</button>`;
+    $('#nav').innerHTML = groups.map(([label, list]) => `<div class="ng" ${label ? `role="group" aria-label="${label}"` : ''}>${label ? `<div class="nl" aria-hidden="true">${label}</div>` : ''}${list.map(item).join('')}</div>`).join('');
     const weekSignups = D.talents.filter((a) => Date.now() - ts(a.createdAt) < 7 * DAY).length;
     $('#sbox').innerHTML = `<small>This week</small><b>${plural(weekSignups, 'talent sign-up')}</b> and <b>${plural(recentMessages().length, 'message')}</b>`;
     $('#me').innerHTML = `${av(D.me, '', 's')}<span>${esc(D.me)}</span>`;
     $('#crumb').innerHTML = `Campaign workspace / <b>${TITLES[ui.page]}</b>`;
     bell();
   }
+
+  /* ---------- Reports: how the campaigns are performing ---------- */
+  // The brand reports (shareable, with a passcode) live under their own tab.
+  const rpt = { tab: 'perf', range: '30' };
+  const dur = (ms) => {
+    if (!(ms >= 0)) return '—';
+    const h = ms / 3600000;
+    return h < 1 ? `${Math.max(1, Math.round(ms / 60000))}m` : h < 48 ? `${Math.round(h * 10) / 10}h` : `${Math.round(h / 24 * 10) / 10}d`;
+  };
+  const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : NaN);
+  const pct = (n, d) => (d ? `${Math.round(n / d * 100)}%` : '—');
+  function perfData() {
+    const since = rpt.range === 'all' ? 0 : Date.now() - Number(rpt.range) * DAY;
+    const inR = (t) => ts(t) > 0 && ts(t) >= since;
+    const all = D.campaigns.flatMap((c) => (c.submissions || []).map((s) => ({ c, s })));
+    const pieces = all.filter(({ s }) => s.state !== 'replaced' && inR(s.at));
+    const decided = all.filter(({ s }) => s.client && inR(s.client.decidedAt));
+    const approved = decided.filter(({ s }) => s.client.status === 'approved');
+    const revisions = all.flatMap(({ c, s }) => (s.thread || []).filter((m) => m.kind === 'changes' && inR(m.at)).map((m) => ({ c, s, m })));
+    return { since, inR, all, pieces, decided, approved, revisions };
+  }
+  function perfView() {
+    const P = perfData();
+    const { pieces, decided, approved, revisions } = P;
+    const earned = approved.reduce((n, { c }) => n + (c.pay || 0), 0);
+    const firstTime = approved.filter(({ s }) => !s.replaces).length;
+    const toApprove = avg(approved.map(({ s }) => ts(s.client.decidedAt) - ts(s.at)).filter((n) => n >= 0));
+    const tile = (l, v, d, i, cls = '') => `<div class="kpi ${cls}"><span class="t"><span>${l}</span><span class="ic">${ico(i)}</span></span><b>${v}</b><span class="d">${d}</span></div>`;
+    const rangeName = rpt.range === 'all' ? 'all time' : `the last ${rpt.range} days`;
+    let h = `<div class="kpis" style="--k:6">${[
+      tile('Submitted', pieces.length, 'Pieces creators sent', 'fi'),
+      tile('Brand approved', approved.length, approved.length ? `${firstTime} approved first time` : 'None yet', 'ca'),
+      tile('Approval rate', pct(approved.length, decided.length), decided.length ? `of ${plural(decided.length, 'brand answer')}` : 'No brand answers yet', 'ok'),
+      tile('Time to approval', dur(toApprove), 'From upload to brand yes', 'ck'),
+      tile('Revision requests', revisions.length, revisions.length ? 'Changes asked for' : 'None asked', 'un', revisions.length > 6 ? 'dwarn' : ''),
+      tile('Creator earnings', money(earned), 'Brand-approved posts', 'rc'),
+    ].join('')}</div>`;
+
+    // the last 8 weeks, week by week
+    const weeks = [...Array(8)].map((_, i) => { const end = Date.now() - (7 - i) * 7 * DAY, start = end - 7 * DAY; return { start, end, sub: 0, ok: 0 }; });
+    const wk = (t) => weeks.find((w) => ts(t) > w.start && ts(t) <= w.end);
+    P.all.forEach(({ s }) => {
+      if (s.state !== 'replaced') { const w = wk(s.at); if (w) w.sub++; }
+      if (s.client && s.client.status === 'approved') { const w = wk(s.client.decidedAt); if (w) w.ok++; }
+    });
+    const top = Math.max(1, ...weeks.map((w) => Math.max(w.sub, w.ok)));
+    const bar = (n, cls) => `<i class="${cls}${n ? '' : ' z'}" style="height:${n ? Math.max(6, Math.round(n / top * 100)) : 0}%">${n ? `<b>${n}</b>` : ''}</i>`;
+    const chartLabel = `Submissions and brand approvals per week: ${weeks.map((w) => `${date(new Date(w.end).toISOString(), false)} ${w.sub} sent ${w.ok} approved`).join('; ')}`;
+    const chart = weeks.some((w) => w.sub || w.ok)
+      ? `<div class="pfchart" role="img" aria-label="${esc(chartLabel)}">${weeks.map((w) => `<div class="pfw"><div class="pfbars">${bar(w.sub, 's')}${bar(w.ok, 'a')}</div><small>${esc(date(new Date(w.end).toISOString(), false))}</small></div>`).join('')}</div>
+         <div class="pfleg"><span><i class="s"></i>Submitted</span><span><i class="a"></i>Brand approved</span><span>Weeks ending on the date shown</span></div>`
+      : empty('No activity yet', 'Weekly submissions and approvals show up here once creators start sending content.', 'rp');
+
+    // where the content got to
+    const n1 = pieces.length, n2 = pieces.filter(({ s }) => s.client || s.state === 'approved').length, n3 = pieces.filter(({ s }) => s.client).length, n4 = pieces.filter(({ s }) => s.client && s.client.status === 'approved').length;
+    const step = (i, l, n, prev, col) => `<div class="stage"><div class="l"><span><i>${i}</i>${l}</span><b>${n}${prev ? ` <small class="muted">${pct(n, prev)} of the step before</small>` : ''}</b></div><div class="tr"><i style="width:${n1 ? Math.round(n / n1 * 100) : 0}%;background:${col}"></i></div></div>`;
+    const funnel = n1 ? `<div class="pad">${step(1, 'Submitted', n1, 0, '#141414')}${step(2, 'Passed internal review', n2, n1, '#8E7CC3')}${step(3, 'Sent to the brand', n3, n2, '#D9A63A')}${step(4, 'Approved by the brand', n4, n3, '#2E9E68')}</div>` : empty('Nothing sent in this period', 'Pick a longer period to see more.', 'rv');
+    h += `<div class="cols">${card('Activity by week', 'Last 8 weeks', chart)}${card('Content funnel', `Pieces sent in ${rangeName}`, funnel)}</div>`;
+
+    // campaign by campaign
+    const rows = D.campaigns.map((c) => {
+      const mine = (x) => x.c.id === c.id;
+      const ps = pieces.filter(mine), ap = approved.filter(mine), rv = revisions.filter(mine);
+      const t = avg(ap.map(({ s }) => ts(s.client.decidedAt) - ts(s.at)).filter((n) => n >= 0));
+      const tt = cTot(c);
+      return { c, sent: ps.length, ok: ap.length, rev: rv.length, t, earn: ap.length * (c.pay || 0), tot: tt, active: ps.length + ap.length + rv.length > 0 };
+    }).filter((r) => r.active || LIVE.includes(r.c.status)).sort((a, b) => b.ok - a.ok || b.sent - a.sent || a.c.name.localeCompare(b.c.name));
+    const crow = rows.slice(0, 12).map((r) => {
+      const [due, late] = dueText(r.c);
+      return `<tr class="click" data-camp="${r.c.id}" tabindex="0"><td class="lead"><span class="who">${blogo(r.c.brandName)}<span><b>${esc(r.c.name)}</b><small>${esc(r.c.brandName)}</small></span></span></td>
+        <td data-l="Progress">${pbar(r.tot.a, r.c.deliverables, 'g')}</td><td data-l="Sent">${r.sent}</td><td data-l="Approved">${r.ok}</td><td data-l="Revisions">${r.rev}</td><td data-l="Time to approval">${dur(r.t)}</td><td data-l="Earned">${money(r.earn)}</td><td data-l="Due"><span class="${late}">${r.c.deadline ? esc(due) : '—'}</span></td></tr>`;
+    }).join('');
+    h += `<section class="card scroll rpcamp" style="margin-top:18px"><header><div><h3>Campaigns</h3><p>Progress is all-time. The other numbers cover ${rangeName}.</p></div>${lnk('campaigns')}</header>${crow
+      ? `<table class="stack"><thead><tr><th>Campaign</th><th>Progress</th><th>Sent</th><th>Approved</th><th>Revisions</th><th>Time to approval</th><th>Earned</th><th>Due</th></tr></thead><tbody>${crow}</tbody></table>`
+      : empty('No campaigns yet', 'Start one with Add campaign.', 'cp')}</section>`;
+
+    // creators and brands
+    const by = new Map();
+    const slot = (c, x) => { const who = crInfo({ ref: x.ref, name: x.by }); const k = x.ref; if (!by.has(k)) by.set(k, { who, sent: 0, ok: 0, rev: 0, earn: 0 }); return by.get(k); };
+    pieces.forEach(({ c, s }) => { slot(c, s).sent++; });
+    approved.forEach(({ c, s }) => { const r = slot(c, s); r.ok++; r.earn += c.pay || 0; });
+    revisions.forEach(({ c, s }) => { slot(c, s).rev++; });
+    const crList = [...by.values()].sort((a, b) => b.ok - a.ok || b.sent - a.sent || a.who.name.localeCompare(b.who.name)).slice(0, 8);
+    const crRows = crList.map((r) => `<div class="row${r.who.key ? '' : ' static'}" ${r.who.key ? `data-open="${r.who.key}" role="button" tabindex="0"` : ''}>${av(r.who.name, r.who.photo)}<div class="info"><b>${esc(r.who.name)}</b><small>${plural(r.sent, 'piece')} sent · ${r.ok} approved${r.rev ? ` · ${plural(r.rev, 'revision')}` : ''}</small></div><div class="pfn"><b>${money(r.earn)}</b><small>earned</small></div></div>`).join('');
+
+    const bm = new Map();
+    const bslot = (c) => { const k = c.brandName || 'Brand'; if (!bm.has(k)) bm.set(k, { name: k, sent: 0, answered: 0, times: [], waiting: 0, late: 0 }); return bm.get(k); };
+    P.all.forEach(({ c, s }) => {
+      if (!s.client) return;
+      const r = bslot(c);
+      if (P.inR(s.client.sentAt)) r.sent++;
+      if (s.client.decidedAt && P.inR(s.client.decidedAt)) { r.answered++; const d = ts(s.client.decidedAt) - ts(s.client.sentAt); if (d >= 0) r.times.push(d); }
+      if (s.state !== 'replaced' && s.client.status === 'awaiting') { r.waiting++; if (Date.now() - ts(s.client.sentAt) > OVERDUE_MS) r.late++; }
+    });
+    const bList = [...bm.values()].filter((r) => r.sent || r.answered || r.waiting).sort((a, b) => b.late - a.late || b.waiting - a.waiting || b.answered - a.answered);
+    const bRows = bList.slice(0, 8).map((r) => `<div class="row static">${av(r.name, '', 'sq')}<div class="info"><b>${esc(r.name)}</b><small>${r.sent} sent · ${r.answered} answered</small><small>Replies in ${dur(avg(r.times))}</small></div><div class="pfn">${r.waiting ? `<span class="ch ${r.late ? 'r' : 'b'}">${r.late ? `${r.late} overdue` : `${r.waiting} waiting`}</span>` : '<span class="muted">Nothing waiting</span>'}</div></div>`).join('');
+    h += `<div class="cols">${card('Top creators', `By brand approvals in ${rangeName}`, crRows || empty('No creators yet', 'Creators who send content show up here.', 'cr'))}${card('Brand response', 'How fast brands answer', bRows || empty('Nothing sent to brands', 'Brands show up here once you send them content.', 'br'))}</div>`;
+    return h;
+  }
+
 
   function bell() {
     const seen = seenAt();
@@ -524,6 +660,7 @@
     render.last = ui.page;
     $('#main').classList.toggle('fresh', changed);
     $('#main').innerHTML = VIEW[ui.page]();
+    if (ui.page === 'content') ctPaint();
     if (changed) countUp($('#main'));
     document.title = `${TITLES[ui.page]} | Campaign Workspace`;
   }
@@ -1282,6 +1419,14 @@
   // it) and Approved (counts toward their approved posts).
   const RV_COLS = [['todo', 'Not started', 'n'], ['doing', 'In review', 'b'], ['chg', 'Revisions requested', 'a'], ['ok', 'Approved', 'g']];
   const rvCol = (x) => (x.state === 'approved' ? 'ok' : x.state === 'changes' ? 'chg' : x.review && x.review.startedAt ? 'doing' : 'todo');
+  // approved work the team archived is hidden from the boards unless asked for
+  const boardItems = (list) => (ui.showArch ? list : list.filter(({ s }) => !s.archivedAt));
+  const toolbar = (sel, every) => {
+    const n = every.filter(({ s }) => s.archivedAt).length;
+    const tog = n || ui.showArch ? `<button class="btn" type="button" data-act="arch-toggle" aria-pressed="${ui.showArch}">${ui.showArch ? 'Hide archived' : `Show archived (${n})`}</button>` : '';
+    return sel || tog ? `<div class="rvtools">${sel}${tog}</div>` : '';
+  };
+  const archAll = (col, board) => (col.length && !ui.showArch ? `<button class="rvarch" type="button" data-act="arch-all" data-board="${board}" title="Move these off the board. They still count.">Archive all</button>` : '');
   const rvItems = () => D.campaigns.flatMap((c) => (c.submissions || []).filter((x) => x.state !== 'replaced').map((s) => ({ c, s }))).sort((a, b) => ts(b.s.at) - ts(a.s.at));
   const subKind = (x) => (x.kind === 'link' ? 'link' : /^image\//.test(x.mime || '') || /\.(jpe?g|png|gif|webp|heic|heif)$/i.test(x.name) ? 'image' : /pdf/.test(x.mime || '') || /\.pdf$/i.test(x.name) ? 'pdf' : 'video');
   const KIND_IC = { link: 'ln', image: 'im', pdf: 'fi', video: 'pl' };
@@ -1291,7 +1436,7 @@
     const by = x.review && x.review.startedBy;
     return `<button type="button" class="rvc" data-act="review-open" data-id="${c.id}" data-s="${esc(x.id)}">
       <span class="rvt" style="--tc:${avColor(x.name)}">${ico(KIND_IC[subKind(x)])}${version(c, x) > 1 ? `<small>v${version(c, x)}</small>` : ''}</span>
-      <span class="rvx"><b>${esc(x.name)}</b><small>${esc(who.name)}</small><small>${esc(c.name)} · ${esc(ago(x.at))}</small></span>
+      <span class="rvx"><b>${esc(x.name)}</b><small>${esc(who.name)}</small><small>${esc(c.name)} · ${esc(ago(x.at))}${x.archivedAt ? ' · Archived' : ''}</small></span>
       ${by ? av(by, '', 's') : ''}</button>`;
   }
   const rvCur = () => {
@@ -1319,6 +1464,84 @@
     return Date.now() - ts(cl.sentAt) > OVERDUE_MS ? 'late' : 'wait';
   };
   const clItems = () => rvItems().filter(({ s }) => s.client);
+
+  /* ---------- Content submissions page ---------- */
+  const ct = () => ui.ct;
+  const CT_INT = { todo: 'Not started', doing: 'In review', chg: 'Changes', ok: 'Approved' };
+  const CT_INT_TONE = { todo: 'n', doing: 'b', chg: 'a', ok: 'g' };
+  const CT_CLI = { wait: 'Awaiting', late: 'Overdue', chg: 'Changes', ok: 'Approved' };
+  const CT_CLI_TONE = { wait: 'b', late: 'r', chg: 'a', ok: 'g' };
+  function ctRows() {
+    const t = ct(), q = t.q.trim().toLowerCase();
+    const rows = boardItems(rvItems()).filter(({ c, s }) => {
+      if (t.camp !== 'all' && String(c.id) !== t.camp) return false;
+      if (t.int !== 'any' && rvCol(s) !== t.int) return false;
+      const cl = clCol(s);
+      if (t.cli === 'none' ? cl : t.cli !== 'any' && cl !== t.cli) return false;
+      if (q && ![s.name, s.by, crInfo({ ref: s.ref, name: s.by }).name, c.name, c.brandName, s.id].join(' ').toLowerCase().includes(q)) return false;
+      return true;
+    });
+    const k = {
+      name: ({ s }) => (s.name || '').toLowerCase(),
+      creator: ({ s }) => crInfo({ ref: s.ref, name: s.by }).name.toLowerCase(),
+      camp: ({ c }) => c.name.toLowerCase(),
+      at: ({ s }) => ts(s.at),
+      int: ({ s }) => ['todo', 'doing', 'chg', 'ok'].indexOf(rvCol(s)),
+      cli: ({ s }) => ['wait', 'late', 'chg', 'ok'].indexOf(clCol(s)),
+    }[t.sort] || (({ s }) => ts(s.at));
+    const d = t.dir === 'asc' ? 1 : -1;
+    rows.sort((a, b) => { const x = k(a), y = k(b); return (x < y ? -1 : x > y ? 1 : 0) * d; });
+    return rows;
+  }
+  const ctKey = (c, s) => c.id + ':' + s.id;
+  function ctList() {
+    const t = ct(), rows = ctRows();
+    const keys = new Set(rows.map(({ c, s }) => ctKey(c, s)));
+    t.sel.forEach((k) => { if (!keys.has(k)) t.sel.delete(k); }); // only count what is still on screen
+    const n = t.sel.size;
+    const bulk = n ? `<div class="ctbulk" role="region" aria-label="Selected submissions"><b>${n} selected</b><button type="button" class="btn" data-act="ct-arch">Archive</button><button type="button" class="btn" data-act="ct-export" data-sel="1">Export selected</button><button type="button" class="lnk" data-act="ct-clear">Clear</button></div>` : '';
+    if (!rows.length) return `<section class="card">${empty('No submissions here', 'Nothing matches these filters.', 'pl')}</section>`;
+    const info = (x, c) => `${esc(subKind(x))} · v${version(c, x)}`;
+    const who = (x) => { const i = crInfo({ ref: x.ref, name: x.by }); return `<span class="who">${av(i.name, i.photo, 's')}<span>${esc(i.name)}</span></span>`; };
+    const chip = (col, labels, tones) => (col ? `<span class="ch ${tones[col]}">${labels[col]}</span>` : '<span class="ch n">Not sent</span>');
+    if (t.view === 'grid') {
+      return bulk + `<div class="cgrid">${rows.map(({ c, s: x }) => `<article class="cc click ctcard" data-act="review-open" data-id="${c.id}" data-s="${esc(x.id)}" tabindex="0" role="button">
+        <div class="ctgt"><span class="rvt" style="--tc:${avColor(x.name)}">${ico(KIND_IC[subKind(x)])}</span><input type="checkbox" data-act="ct-pick" data-k="${esc(ctKey(c, x))}" aria-label="Select ${esc(x.name)}" ${t.sel.has(ctKey(c, x)) ? 'checked' : ''}></div>
+        <b class="cn">${esc(x.name)}</b><small class="muted">${info(x, c)}</small>${who(x)}<small class="muted">${esc(c.name)} · ${esc(ago(x.at))}</small>
+        <div class="chips"><span class="ch ${CT_INT_TONE[rvCol(x)]}">${CT_INT[rvCol(x)]}</span>${chip(clCol(x), CT_CLI, CT_CLI_TONE)}</div></article>`).join('')}</div>`;
+    }
+    const th = (k, l) => `<th scope="col" aria-sort="${t.sort === k ? (t.dir === 'asc' ? 'ascending' : 'descending') : 'none'}"><button type="button" class="ctsort ${t.sort === k ? 'on' : ''}" data-act="ct-sort" data-k="${k}">${l}<span aria-hidden="true">${t.sort === k ? (t.dir === 'asc' ? '↑' : '↓') : '↕'}</span></button></th>`;
+    const all = rows.every(({ c, s }) => t.sel.has(ctKey(c, s)));
+    return bulk + `<section class="card scroll"><table class="stack ctable cttable"><thead><tr><th class="ctck"><input type="checkbox" data-act="ct-all" aria-label="Select all ${rows.length} shown" ${all ? 'checked' : ''}></th>${th('name', 'Video')}${th('creator', 'Creator')}${th('camp', 'Campaign')}${th('at', 'Submitted')}${th('int', 'Internal review')}${th('cli', 'Client approval')}</tr></thead><tbody>${rows.map(({ c, s: x }) => `<tr class="click" data-act="review-open" data-id="${c.id}" data-s="${esc(x.id)}" tabindex="0">
+      <td class="ctck lead"><input type="checkbox" data-act="ct-pick" data-k="${esc(ctKey(c, x))}" aria-label="Select ${esc(x.name)}" ${t.sel.has(ctKey(c, x)) ? 'checked' : ''}></td>
+      <td class="lead"><span class="who"><span class="rvt" style="--tc:${avColor(x.name)}">${ico(KIND_IC[subKind(x)])}</span><span><b class="cn">${esc(x.name)}</b><small class="muted">${info(x, c)}${x.archivedAt ? ' · Archived' : ''}</small></span></span></td>
+      <td data-l="Creator">${who(x)}</td>
+      <td data-l="Campaign"><b class="cn">${esc(c.name)}</b><small class="muted">${esc(c.brandName)}</small></td>
+      <td data-l="Submitted"><b class="dd">${esc(date(x.at, false))}</b><small class="muted">${esc(ago(x.at))}</small></td>
+      <td data-l="Internal review">${chip(rvCol(x), CT_INT, CT_INT_TONE)}</td>
+      <td data-l="Client approval">${chip(clCol(x), CT_CLI, CT_CLI_TONE)}</td></tr>`).join('')}</tbody></table></section>`;
+  }
+  function ctPaint() {
+    const box = $('#ctList');
+    if (!box) return;
+    box.innerHTML = ctList();
+    const n = ctRows().length;
+    const el = $('#ctCount');
+    if (el) el.textContent = plural(n, 'submission');
+  }
+  const csvCell = (v) => { v = String(v == null ? '' : v); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  function ctExport(onlySel) {
+    const t = ct();
+    const rows = ctRows().filter(({ c, s }) => !onlySel || t.sel.has(ctKey(c, s)));
+    const head = ['Title', 'Type', 'Version', 'Creator', 'Campaign', 'Brand', 'Submitted', 'Internal review', 'Client approval', 'Archived'];
+    const lines = [head, ...rows.map(({ c, s: x }) => [x.name, subKind(x), version(c, x), crInfo({ ref: x.ref, name: x.by }).name, c.name, c.brandName, x.at ? new Date(ts(x.at)).toISOString().slice(0, 10) : '', CT_INT[rvCol(x)], clCol(x) ? CT_CLI[clCol(x)] : 'Not sent', x.archivedAt ? 'Yes' : 'No'])];
+    const url = URL.createObjectURL(new Blob(['\ufeff' + lines.map((r) => r.map(csvCell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = `content-submissions-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast(`${plural(rows.length, 'submission')} exported`);
+  }
   const brandWho = (c) => c.approver || c.brandName || 'the brand';
   const stepper = (on) => `<div class="rvsteps">${[['reviews', '1', 'Internal review', 'Staff watch, check the brief, finish the checklist'], ['approvals', '2', 'Client approval', 'The brand approves it or asks for changes']].map(([p, n, t, d], i) => `${i ? `<span class="rvarrow">${ico('ar')}</span>` : ''}<button type="button" class="${on === p ? 'on' : ''}" data-page="${p}"><i>${n}</i><span><b>${t}</b><small>${d}</small></span></button>`).join('')}</div>`;
   function clCard({ c, s: x }) {
@@ -1326,7 +1549,7 @@
     const late = clCol(x) === 'late';
     return `<button type="button" class="rvc" data-act="client-open" data-id="${c.id}" data-s="${esc(x.id)}">
       <span class="rvt" style="--tc:${avColor(x.name)}">${ico(KIND_IC[subKind(x)])}${version(c, x) > 1 ? `<small>v${version(c, x)}</small>` : ''}</span>
-      <span class="rvx"><b>${esc(x.name)}</b><small>${esc(who.name)}</small><small>${esc(c.brandName)} · ${esc(ago(x.client.sentAt))}</small></span>
+      <span class="rvx"><b>${esc(x.name)}</b><small>${esc(who.name)}</small><small>${esc(c.brandName)} · ${esc(ago(x.client.sentAt))}${x.archivedAt ? ' · Archived' : ''}</small></span>
       ${late ? `<span class="rvwarn" title="Waiting more than 3 days">${ico('wa')}</span>` : ''}</button>`;
   }
   // The conversation on a submission: BRXDGE, the brand (once it was sent to them) and the creator write in the same thread.
@@ -1384,6 +1607,8 @@
       actions = `<button class="btn" type="button" data-act="sub-file" data-dl="1" data-id="${c.id}" data-s="${esc(x.id)}">${ico('dn')}Download</button>${x.fileId && link ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener">${ico('dr')}Open in Drive</a>` : ''}`;
     } else media = `<div class="rvm card-like">${ico('fi')}<b>${esc(x.name)}</b><p>This file is no longer here.</p></div>`;
 
+    // tidying up: archive approved work, or delete a submission and its file
+    actions += `${x.state === 'approved' ? `<button class="btn" type="button" data-act="sub-archive">${ico(x.archivedAt ? 'un' : 'ok')}${x.archivedAt ? 'Unarchive' : 'Archive'}</button>` : ''}<button class="btn bad" type="button" data-act="sub-delete">${ico('x')}Delete</button>`;
     const done = checks.filter((t) => r.checked.includes(t)).length;
     const all = done === checks.length;
     const decided = x.state === 'approved';
@@ -1533,6 +1758,64 @@
   const ACT = {
     'review-open'(t) { openDrawer({ type: 'review', id: Number(t.dataset.id), sid: t.dataset.s, tab: 'review', mode: 'internal' }); },
     'client-open'(t) { openDrawer({ type: 'review', id: Number(t.dataset.id), sid: t.dataset.s, tab: 'review', mode: 'client' }); },
+    async 'sub-archive'(t) {
+      const { c, s: x } = rvCur();
+      if (!x) return;
+      const on = !x.archivedAt;
+      await busy(t, async () => {
+        await api(`/api/staff/campaigns/${c.id}/archive-submissions`, { method: 'POST', body: { sids: [x.id], archived: on } });
+        closeDrawer(); toast(on ? 'Archived. It still counts. Use Show archived to find it.' : 'Moved back to the board');
+        await refresh();
+      });
+    },
+    async 'sub-delete'(t) {
+      const { c, s: x } = rvCur();
+      if (!x) return;
+      const counted = x.client && x.client.status === 'approved';
+      if (!confirm(`Delete “${x.name}”? The file and its conversation are removed for good${counted ? ', and the approval no longer counts for the creator' : ''}. The creator can still send it again.`)) return;
+      await busy(t, async () => {
+        await api(`/api/staff/campaigns/${c.id}/submissions/${encodeURIComponent(x.id)}`, { method: 'DELETE' });
+        closeDrawer(); toast('Submission deleted');
+        await refresh();
+      });
+    },
+    async 'arch-all'(t) {
+      const items = (t.dataset.board === 'approvals' ? clItems().filter(({ s }) => clCol(s) === 'ok') : rvItems().filter(({ s }) => rvCol(s) === 'ok'))
+        .filter(({ s, c }) => !s.archivedAt && (ui.rc === 'all' || String(c.id) === ui.rc));
+      if (!items.length) return;
+      const by = new Map();
+      items.forEach(({ c, s }) => by.set(c.id, [...(by.get(c.id) || []), s.id]));
+      await busy(t, async () => {
+        for (const [id, sids] of by) await api(`/api/staff/campaigns/${id}/archive-submissions`, { method: 'POST', body: { sids, archived: true } });
+        toast(`${plural(items.length, 'approved submission')} archived`);
+        await refresh();
+      });
+    },
+    'ct-view'(t) {
+      ct().view = t.dataset.k === 'grid' ? 'grid' : 'list';
+      document.querySelectorAll('[data-act="ct-view"]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.k === ct().view)));
+      ctPaint();
+    },
+    'ct-sort'(t) { const x = ct(); x.dir = x.sort === t.dataset.k ? (x.dir === 'asc' ? 'desc' : 'asc') : (t.dataset.k === 'at' ? 'desc' : 'asc'); x.sort = t.dataset.k; ctPaint(); },
+    'ct-pick'(t) { const x = ct(); x.sel.has(t.dataset.k) ? x.sel.delete(t.dataset.k) : x.sel.add(t.dataset.k); ctPaint(); },
+    'ct-all'() { const x = ct(), rows = ctRows(), all = rows.every(({ c, s }) => x.sel.has(ctKey(c, s))); rows.forEach(({ c, s }) => (all ? x.sel.delete(ctKey(c, s)) : x.sel.add(ctKey(c, s)))); ctPaint(); },
+    'ct-clear'() { ct().sel.clear(); ctPaint(); },
+    'ct-export'(t) { ctExport(!!t.dataset.sel); },
+    async 'ct-arch'(t) {
+      const x = ct(), items = ctRows().filter(({ c, s }) => x.sel.has(ctKey(c, s)) && !s.archivedAt && rvCol(s) === 'ok');
+      const skipped = x.sel.size - items.length;
+      if (!items.length) { toast('Only approved submissions can be archived.', true); return; }
+      if (!confirm(`Archive ${plural(items.length, 'approved submission')}? They still count.${skipped ? ` ${skipped} not yet approved will be left as they are.` : ''}`)) return;
+      const by = new Map();
+      items.forEach(({ c, s }) => by.set(c.id, [...(by.get(c.id) || []), s.id]));
+      await busy(t, async () => {
+        for (const [id, sids] of by) await api(`/api/staff/campaigns/${id}/archive-submissions`, { method: 'POST', body: { sids, archived: true } });
+        x.sel.clear();
+        toast(`${plural(items.length, 'submission')} archived`);
+        await refresh();
+      });
+    },
+    'arch-toggle'() { ui.showArch = !ui.showArch; render(); },
     'ov-more'() { ui.ovAll = !ui.ovAll; render(); },
     'cl-send'(t) { return clientAct(t, { action: 'send' }, 'Sent to the brand.', 'client'); },
     'cl-remind'(t) { return clientAct(t, { action: 'remind' }, 'Reminder sent.'); },
@@ -1770,6 +2053,8 @@
         toast('Message deleted'); await refresh();
       });
     },
+    'rp-tab'(t) { rpt.tab = t.dataset.k === 'brand' ? 'brand' : 'perf'; render(); },
+    'rp-range'(t) { rpt.range = ['30', '90', 'all'].includes(t.dataset.k) ? t.dataset.k : '30'; render(); },
     'team-add'() { openDrawer({ type: 'team-add' }); },
     async 'team-remove'(t) {
       const u = t.dataset.id;
@@ -1881,6 +2166,7 @@
 
   document.addEventListener('change', async (e) => {
     const t = e.target;
+    if (t.id === 'ctc' || t.id === 'cti' || t.id === 'ctl') { const x = ct(); x[{ ctc: 'camp', cti: 'int', ctl: 'cli' }[t.id]] = t.value; ctPaint(); return; }
     if (t.id === 'csort') { ui.csort = t.value; $('#clist').innerHTML = campList(); return; }
     if (t.id === 'assignSel' || t.id === 'linkReport' || t.id === 'shareSel') {
       if (!t.value) return;
@@ -2011,6 +2297,7 @@
 
   let qTimer, cqTimer;
   document.addEventListener('input', (e) => {
+    if (e.target.id === 'ctq') { clearTimeout(cqTimer); cqTimer = setTimeout(() => { ct().q = e.target.value; ctPaint(); }, 120); return; }
     if (e.target.id !== 'cq') return;
     clearTimeout(cqTimer);
     cqTimer = setTimeout(() => { ui.cq = e.target.value; $('#clist').innerHTML = campList(); }, 120);
@@ -2031,7 +2318,7 @@
   /* ---------- boot ---------- */
   (async function boot() {
     const intro = window.BrxIntro; // the BRXDGE workspace intro (intro.js)
-    try { await load(); }
+    try { await load(); } 
     catch (err) {
       if (intro) intro.fail(err.message);
       else document.body.insertAdjacentText('afterbegin', err.message);

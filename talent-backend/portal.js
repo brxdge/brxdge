@@ -436,8 +436,12 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
     const creators = jsonList(c.creators), subs = jsonList(c.submissions);
     const me = creators.find((x) => x.ref === ref);
     const old = replaces ? subs.find((x) => x.id === replaces && x.state === 'changes') : null;
-    if (old) old.state = 'replaced';
-    else if (me) me.submitted = Math.min((me.submitted || 0) + 1, 1000);
+    // the file of the version being replaced is not kept: only its record stays, so the conversation does
+    const oldFile = old ? { key: old.fileKey || '', id: old.fileId || '' } : null;
+    if (old) {
+      old.state = 'replaced';
+      if (oldFile.key || oldFile.id) { delete old.fileKey; delete old.fileId; delete old.storage; old.link = ''; old.fileRemovedAt = nowIso(); }
+    } else if (me) me.submitted = Math.min((me.submitted || 0) + 1, 1000);
     const sub = { id: crypto.randomBytes(8).toString('hex'), ref, by: me ? me.name : creatorName, ...entry, at: nowIso(), state: 'submitted', note: '', replaces: old ? old.id : null };
     // a new version keeps the conversation of the one it replaces
     if (old) {
@@ -446,6 +450,8 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
     }
     subs.push(sub);
     db.prepare(`UPDATE workspace_campaigns SET creators = ?, submissions = ?, updatedAt = ? WHERE id = ?`).run(JSON.stringify(creators), JSON.stringify(subs.slice(-500)), nowIso(), c.id);
+    if (oldFile && oldFile.key) files.removeFile(oldFile.key);
+    if (oldFile && oldFile.id) drive.trash(oldFile.id).catch((e) => console.error('could not remove the old version from Drive:', e.message));
     return { c, newVersion: !!old };
   }
 

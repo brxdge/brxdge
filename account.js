@@ -314,10 +314,18 @@
   }
   const msgBtn = (c, s) => `<button class="btn ghost sm" type="button" data-thread="${esc(s.id)}" data-c="${c.id}">${icon('chat')}<span>Messages${(s.thread || []).length ? ` (${s.thread.length})` : ''}</span></button>`;
   const upBtn = (c, s, label) => `<button class="btn sm" type="button" data-up="${c.id}"${s ? ` data-replaces="${esc(s.id)}"` : ''}>${icon('up')}${label}</button>`;
+  // a long file name (phone exports often have 80+ characters) keeps its start and its ending
+  function shortName(n) {
+    const v = String(n || '');
+    if (v.length <= 38) return v;
+    const m = /\.[a-z0-9]{1,5}$/i.exec(v);
+    const ext = m ? m[0] : '';
+    return `${v.slice(0, 26).trimEnd()}…${v.slice(-(8 + ext.length), v.length - ext.length).trimStart()}${ext}`;
+  }
   function upItem(c, s) {
     return `<li class="up" id="up-${esc(s.id)}" tabindex="-1">
       <span class="up-ic">${icon(s.kind === 'link' ? 'link' : 'file')}</span>
-      <span class="up-tx"><b>${s.kind === 'link' && /^https?:\/\//i.test(s.link || '') ? `<a href="${esc(s.link)}" target="_blank" rel="noopener">${esc(s.name)}</a>` : esc(s.name)}</b><small>${esc([s.kind === 'link' ? '' : fmtSize(s.size || 0), when(s.at)].filter(Boolean).join(' · '))}</small></span>
+      <span class="up-tx"><b>${s.kind === 'link' && /^https?:\/\//i.test(s.link || '') ? `<a href="${esc(s.link)}" target="_blank" rel="noopener" title="${esc(s.name)}">${esc(shortName(s.name))}</a>` : `<span title="${esc(s.name)}">${esc(shortName(s.name))}</span>`}</b><small>${esc([s.kind === 'link' ? '' : fmtSize(s.size || 0), when(s.at)].filter(Boolean).join(' · '))}</small></span>
       <span class="up-st ${esc(s.state)}">${esc(UST[s.state] || s.state)}</span>
       ${s.state === 'changes' ? `<div class="up-fix">${s.note ? `<p><b>What to change:</b> ${esc(s.note)}</p>` : ''}<div class="cp-acts">${canUpload(c) ? upBtn(c, s, 'Send a new version') : ''}${msgBtn(c, s)}</div></div>` : `<div class="up-m">${msgBtn(c, s)}</div>`}
     </li>`;
