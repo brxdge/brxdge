@@ -812,12 +812,13 @@
     // what creators uploaded (newest first), in the campaign's Drive folder
     const subs = (c.submissions || []).filter((x) => x.state !== 'replaced').slice().reverse();
     const waiting = subs.filter((x) => x.state === 'submitted').length;
-    const SUBST = { submitted: ['To review', 'b'], approved: ['Approved', 'g'], changes: ['Changes asked', 'a'] };
+    const SUBST = { submitted: ['To review', 'b'], approved: ['Approved internally', 'g'], changes: ['Changes asked', 'a'] };
+    const subSt = (x) => (x.state === 'approved' && x.client && x.client.status === 'approved' ? ['Client approved', 'g'] : SUBST[x.state]);
     const subRow = (x) => {
       const who = crInfo({ ref: x.ref, name: x.by });
       const link = safeUrl(x.link);
       return `<div class="sub" id="sub-${esc(x.id)}">
-        <div class="sub-hd">${av(who.name, who.photo, 's')}<div class="info">${link ? `<a href="${esc(link)}" target="_blank" rel="noopener">${esc(x.name)}${ico('ext')}</a>` : x.fileKey ? `<button type="button" class="nm" data-act="sub-file" data-id="${c.id}" data-s="${esc(x.id)}">${esc(x.name)}${ico('ext')}</button>` : `<b>${esc(x.name)}</b>`}<small>${esc([who.name, x.kind === 'link' ? 'link' : fmtSize(x.size || 0), ago(x.at), x.replaces ? 'new version' : ''].filter(Boolean).join(' · '))}${x.fileKey ? ` · <button type="button" class="nm dl" data-act="sub-file" data-dl="1" data-id="${c.id}" data-s="${esc(x.id)}">Download</button>` : ''}</small>${x.kind === 'link' && x.creatorNote ? `<small class="sub-cn">“${esc(x.creatorNote)}”</small>` : ''}</div><span class="ch ${SUBST[x.state][1]}">${SUBST[x.state][0]}</span></div>
+        <div class="sub-hd">${av(who.name, who.photo, 's')}<div class="info">${link ? `<a href="${esc(link)}" target="_blank" rel="noopener">${esc(x.name)}${ico('ext')}</a>` : x.fileKey ? `<button type="button" class="nm" data-act="sub-file" data-id="${c.id}" data-s="${esc(x.id)}">${esc(x.name)}${ico('ext')}</button>` : `<b>${esc(x.name)}</b>`}<small>${esc([who.name, x.kind === 'link' ? 'link' : fmtSize(x.size || 0), ago(x.at), x.replaces ? 'new version' : ''].filter(Boolean).join(' · '))}${x.fileKey ? ` · <button type="button" class="nm dl" data-act="sub-file" data-dl="1" data-id="${c.id}" data-s="${esc(x.id)}">Download</button>` : ''}</small>${x.kind === 'link' && x.creatorNote ? `<small class="sub-cn">“${esc(x.creatorNote)}”</small>` : ''}</div><span class="ch ${subSt(x)[1]}">${subSt(x)[0]}</span></div>
         ${x.state === 'changes' && x.note ? `<p class="sub-note"><b>You asked:</b> ${esc(x.note)}</p>` : ''}
         <div class="sub-acts">${x.state === 'approved'
           ? `<button class="btn sm" type="button" data-act="sub-state" data-id="${c.id}" data-s="${esc(x.id)}" data-k="submitted">Undo approval</button>`
@@ -1191,6 +1192,13 @@
       <span class="rvx"><b>${esc(x.name)}</b><small>${esc(who.name)}</small><small>${esc(c.brandName)} · ${esc(ago(x.client.sentAt))}</small></span>
       ${late ? `<span class="rvwarn" title="Waiting more than 3 days">${ico('wa')}</span>` : ''}</button>`;
   }
+  // The conversation on a submission: BRXDGE, the brand (once it was sent to them) and the creator write in the same thread.
+  const ROLE_NAME = { staff: 'BRXDGE', brand: 'Brand', talent: 'Creator' };
+  const TM_KIND = { changes: ['asked for changes', 'a'], approved: ['approved it', 'g'], version: ['sent a new version', 'n'] };
+  const tmItem = (m) => { const k = TM_KIND[m.kind]; return `<li class="tm ${esc(m.role)}${k ? ` k-${k[1]}` : ''}">${av(m.by, '', 's')}<div><b>${esc(m.by)}</b><span class="tm-r ${esc(m.role)}">${esc(ROLE_NAME[m.role] || '')}</span><small>${esc(ago(m.at))}</small>${k ? `<p class="tm-k">${k[0]}</p>` : ''}${m.text ? `<p class="tm-t">${esc(m.text)}</p>` : ''}</div></li>`; };
+  const threadHtml = (list, who, cl) => `<h3 class="rvh2">Conversation <small>${cl ? `Visible to BRXDGE, the brand and ${esc(firstName(who.name) || 'the creator')}` : `Visible to BRXDGE and ${esc(firstName(who.name) || 'the creator')}. The brand sees it once you send them this`}</small></h3>
+    <ol class="tms" id="thList">${list.length ? list.map(tmItem).join('') : '<li class="tm-none">No messages yet. Brand changes and replies show up here.</li>'}</ol>
+    <div class="rvnew"><textarea id="thCm" rows="2" maxlength="1000" placeholder="Write to ${esc(firstName(who.name) || 'the creator')}${cl ? ' and the brand' : ''}…" aria-label="Write a message"></textarea><button class="btn sm" type="button" data-act="th-send">Send</button></div>`;
   function reviewDrawer(cid, sid) {
     const c = D.campaigns.find((x) => x.id === cid);
     const x = c && (c.submissions || []).find((y) => y.id === sid);
@@ -1224,6 +1232,7 @@
     const decided = x.state === 'approved';
     const passed = `<div class="rvban g"><b>Passed internal review</b><small>${done === checks.length ? `All ${checks.length} checklist items met` : `${done} of ${checks.length} checklist items ticked`}${x.reviewedBy ? ` · reviewed by ${esc(x.reviewedBy)}` : ''} · ${esc(ago(x.reviewedAt))}</small></div>`;
     const comments = (r.comments || []);
+    const thread = x.thread || [];
     const cm = (m) => `<li>${av(m.by, '', 's')}<div><b>${esc(m.by)}</b> <small>${esc(ago(m.at))}</small><p>${esc(m.text)}</p></div></li>`;
     const commentsHtml = `<h3 class="rvh2">Comments <small>Only your team sees these</small></h3>
           <ul class="rvcm" id="rvCms">${comments.map(cm).join('')}</ul>
@@ -1242,14 +1251,14 @@
           <p class="clhint">Recording is for when the brand answered you by email or message. If they answer in their account, it is recorded for you.</p></div>`;
       } else if (cl.status === 'changes') {
         box = `<div class="clbox a"><h3>${esc(cl.decidedBy || approver)} requested changes</h3>${cl.note ? `<p class="clq">“${esc(cl.note)}”</p>` : ''}
-          ${cl.forwardedAt ? `<p class="clsub">Forwarded to ${esc(firstName(who.name) || 'the creator')} ${esc(ago(cl.forwardedAt))}${cl.forwardedBy ? ` by ${esc(cl.forwardedBy)}` : ''}. They can send a new version.</p>`
+          ${cl.forwardedAt ? `<p class="clsub">${cl.forwardedBy === 'automatic' ? `Went straight to ${esc(firstName(who.name) || 'the creator')}` : `Forwarded to ${esc(firstName(who.name) || 'the creator')}${cl.forwardedBy ? ` by ${esc(cl.forwardedBy)}` : ''}`} ${esc(ago(cl.forwardedAt))}. They can reply in the Conversation tab or send a new version.</p>`
             : `<div class="clact"><button class="btn dk" type="button" data-act="cl-forward">${ico('un')}Forward to creator</button></div><p class="clhint">${esc(firstName(who.name) || 'The creator')} gets the note and can send a new version.</p>`}</div>`;
       } else {
         box = `<div class="clbox g"><h3>Approved by ${esc(cl.decidedBy || approver)}</h3><p class="clsub">${esc(date(cl.decidedAt))} · Ready to post${D.emailOn ? '. The creator has been told.' : '.'}</p>${cl.note ? `<p class="clq">“${esc(cl.note)}”</p>` : ''}</div>`;
       }
       review = `${passed}${box}${commentsHtml}`;
     } else {
-      const banner = x.state === 'changes' ? `<div class="rvban a"><b>You asked for changes ${esc(ago(x.reviewedAt))}</b>${x.note ? `<p>${esc(x.note)}</p>` : ''}<small>${esc(firstName(who.name) || 'They')} gets the note and can send a new version.</small></div>` : decided ? passed : '';
+      const banner = x.state === 'changes' ? `<div class="rvban a"><b>${x.changesFrom === 'brand' ? `${esc(brandWho(c))} asked for changes` : 'You asked for changes'} ${esc(ago(x.reviewedAt))}</b>${x.note ? `<p>${esc(x.note)}</p>` : ''}<small>${esc(firstName(who.name) || 'They')} has the note and can reply in the Conversation tab or send a new version.</small></div>` : decided ? passed : '';
       const stage2 = decided ? (cl
         ? `<div class="clbox ${ccol[2]}"><div class="clhd"><h3>${esc(ccol[1])}</h3><button class="btn sm" type="button" data-act="client-open" data-id="${c.id}" data-s="${esc(x.id)}">Open in Client approvals</button></div><p class="clsub">Sent to ${esc(brandWho(c))} ${esc(ago(cl.sentAt))}</p></div>`
         : `<div class="clbox"><h3>Ready for the brand</h3><p class="clsub">Send it to ${esc(brandWho(c))} to approve or ask for changes. Brand logins on this campaign get an email.</p><div class="clact"><button class="btn dk" type="button" data-act="cl-send">${ico('ar')}Send to client</button></div></div>`) : '';
@@ -1261,7 +1270,7 @@
             ${decided ? `<button class="btn" type="button" data-act="rv-undo">${ico('un')}Undo approval</button>` : `<button class="btn ok" type="button" id="rvOk" data-act="rv-approve" ${all ? '' : 'disabled'}>${ico('ok')}Approve internally</button>`}
             <button class="btn" type="button" data-act="rv-changes">${ico('un')}Request revisions</button>
           </div>
-          <p class="rvhint" id="rvHint">${decided ? (cl ? 'Taking the approval back also pulls it back from the brand.' : '') : all ? 'Everything is checked. Ready to approve.' : 'Complete the checklist to approve.'}</p>
+          <p class="rvhint" id="rvHint">${decided ? (cl ? 'Taking the approval back also pulls it back from the brand.' : 'It counts toward their approved posts once the brand approves it.') : all ? 'Everything is checked. Ready to approve.' : 'Complete the checklist to approve.'}</p>
           ${commentsHtml}`;
     }
     const brief = (t) => (t.length > 120 ? t.slice(0, 117) + '…' : t);
@@ -1269,15 +1278,16 @@
       { t: x.at, h: `<b>${esc(who.name)}</b> sent ${x.kind === 'link' ? 'a link' : 'a file'}${version(c, x) > 1 ? ` (version ${version(c, x)})` : ''}` },
       r.startedAt ? { t: r.startedAt, h: `<b>${esc(r.startedBy || 'Someone')}</b> started the review` } : null,
       ...comments.map((m) => ({ t: m.at, h: `<b>${esc(m.by)}</b> commented: “${esc(brief(m.text))}”` })),
+      ...thread.filter((m) => m.kind === 'msg' || m.kind === 'version').map((m) => ({ t: m.at, h: m.kind === 'version' ? `<b>${esc(m.by)}</b> sent a new version${m.text ? `: “${esc(brief(m.text))}”` : ''}` : `<b>${esc(m.by)}</b> (${esc(ROLE_NAME[m.role])}) wrote: “${esc(brief(m.text || ''))}”` })),
       x.reviewedAt && x.state === 'approved' ? { t: x.reviewedAt, h: `<b>${esc(x.reviewedBy || 'Someone')}</b> approved it internally` } : null,
       x.reviewedAt && x.state === 'changes' && !(cl && cl.forwardedAt) ? { t: x.reviewedAt, h: `<b>${esc(x.reviewedBy || 'Someone')}</b> asked for changes${x.note ? `: “${esc(brief(x.note))}”` : ''}` } : null,
       cl ? { t: cl.sentAt, h: `<b>${esc(cl.sentBy || 'Someone')}</b> sent it to ${esc(brandWho(c))}` } : null,
       cl && cl.viewedAt ? { t: cl.viewedAt, h: `${esc(brandWho(c))} opened it` } : null,
       cl && cl.remindedAt ? { t: cl.remindedAt, h: `Reminder sent (${plural(cl.reminders || 1, 'reminder')} so far)` } : null,
       cl && cl.decidedAt ? { t: cl.decidedAt, h: cl.status === 'approved' ? `<b>${esc(cl.decidedBy)}</b> approved it` : `<b>${esc(cl.decidedBy)}</b> asked for changes${cl.note ? `: “${esc(brief(cl.note))}”` : ''}` } : null,
-      cl && cl.forwardedAt ? { t: cl.forwardedAt, h: `<b>${esc(cl.forwardedBy || 'Someone')}</b> forwarded the changes to ${esc(firstName(who.name) || 'the creator')}` } : null,
+      cl && cl.forwardedAt ? { t: cl.forwardedAt, h: cl.forwardedBy === 'automatic' ? `The changes went straight to ${esc(firstName(who.name) || 'the creator')}` : `<b>${esc(cl.forwardedBy || 'Someone')}</b> forwarded the changes to ${esc(firstName(who.name) || 'the creator')}` } : null,
     ].filter(Boolean).sort((a, b) => ts(b.t) - ts(a.t));
-    const tabs = [['review', 'Review'], ['details', 'Details'], ['activity', 'Activity', events.length]];
+    const tabs = [['review', 'Review'], ['talk', 'Conversation', thread.length], ['details', 'Details'], ['activity', 'Activity', events.length]];
     const chip2 = cl ? `<span class="ch ${ccol[2]}" id="clChip">${esc(ccol[1])}</span>` : `<span class="ch" id="clChip">Not sent</span>`;
     const body = `<div class="rvwrap">
       <div class="rvl">${media}${actions ? `<div class="rvbtns">${actions}</div>` : ''}</div>
@@ -1285,6 +1295,7 @@
         <div class="rvst"><div><small>Stage 1 · Internal review</small><span class="ch ${colName[2] === 'n' ? '' : colName[2]}" id="rvChip">${esc(colName[1])}</span></div><div><small>Stage 2 · Client approval</small>${chip2}</div></div>
         <div class="rvtabs" role="tablist">${tabs.map(([k, l, n]) => `<button type="button" role="tab" data-act="rv-tab" data-k="${k}" aria-selected="${tab === k}" class="${tab === k ? 'on' : ''}">${l}${n ? `<em>${n}</em>` : ''}</button>`).join('')}</div>
         <div class="rvp" data-p="review" ${tab === 'review' ? '' : 'hidden'}>${review}</div>
+        <div class="rvp" data-p="talk" ${tab === 'talk' ? '' : 'hidden'}>${threadHtml(thread, who, cl)}</div>
         <div class="rvp" data-p="details" ${tab === 'details' ? '' : 'hidden'}><dl class="facts">
           <dt>Creator</dt><dd>${esc(who.name)}</dd>
           <dt>Campaign</dt><dd><button type="button" class="nm" data-camp="${c.id}">${esc(c.name)}</button></dd>
@@ -1371,20 +1382,35 @@
     'cl-changes-save'(t) {
       const note = $('#clNote').value.trim();
       if (!note) { toast('Add what the brand asked for.', true); $('#clNote').focus(); return; }
-      return clientAct(t, { action: 'changes', note }, 'Recorded. You can forward it to the creator.');
+      return clientAct(t, { action: 'changes', note }, 'Recorded. The creator has the note now and can reply or send a new version.');
     },
     'cl-forward'(t) { return clientAct(t, { action: 'forward' }, 'Forwarded. They can send a new version.'); },
     'rv-tab'(t) {
       ui.drawer.tab = t.dataset.k;
       document.querySelectorAll('.rvtabs button').forEach((b) => { const on = b === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
       document.querySelectorAll('.rvp').forEach((p) => { p.hidden = p.dataset.p !== t.dataset.k; });
+      if (t.dataset.k === 'talk') { const l = $('#thList'); if (l) l.scrollTop = l.scrollHeight; }
     },
-    'rv-approve'(t) { return rvDecide(t, { state: 'approved', fromReview: true }, 'Approved. It counts toward their approved posts.'); },
+    'rv-approve'(t) { return rvDecide(t, { state: 'approved', fromReview: true }, 'Approved internally. Send it to the brand. It counts for the creator once they approve it.'); },
     'rv-undo'(t) { return rvDecide(t, { state: 'submitted' }, 'Approval taken back'); },
     'rv-changes'(t) {
       const note = $('#rvNote').value.trim();
       if (!note) { toast('Tell them what to change in the note first.', true); $('#rvNote').focus(); return; }
       return rvDecide(t, { state: 'changes', note }, 'Sent. They can upload a new version.');
+    },
+    async 'th-send'(t) {
+      const { c, s: x } = rvCur();
+      const box = $('#thCm'), text = box.value.trim();
+      if (!x || !text) { box.focus(); return; }
+      await busy(t, async () => {
+        const r = await api(`/api/staff/campaigns/${c.id}/submissions/${encodeURIComponent(x.id)}/messages`, { method: 'POST', body: { text } });
+        x.thread = r.thread;
+        $('#thList').innerHTML = r.thread.map(tmItem).join('');
+        const tab = document.querySelector('.rvtabs [data-k=talk] em');
+        if (tab) tab.textContent = r.thread.length; else { const b = document.querySelector('.rvtabs [data-k=talk]'); if (b) b.insertAdjacentHTML('beforeend', `<em>${r.thread.length}</em>`); }
+        box.value = '';
+        $('#thList').scrollTop = $('#thList').scrollHeight;
+      });
     },
     async 'rv-comment'(t) {
       const { c, s: x } = rvCur();
@@ -1501,7 +1527,7 @@
       const k = t.dataset.k;
       await busy(t, async () => {
         await api(`/api/staff/campaigns/${t.dataset.id}/submissions/${encodeURIComponent(t.dataset.s)}`, { method: 'POST', body: { state: k } });
-        toast(k === 'approved' ? 'Approved. It counts toward their approved posts.' : 'Approval taken back'); await refresh();
+        toast(k === 'approved' ? 'Approved internally. It counts for the creator once the brand approves it.' : 'Approval taken back'); await refresh();
       });
     },
     'sub-ask'(t) {

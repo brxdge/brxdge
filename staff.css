@@ -540,3 +540,17 @@ td .acts{display:flex;gap:8px;justify-content:flex-end}
 .ch svg.i{width:14px;height:14px}
 @media(max-width:860px){.rvst{margin:0 -16px}.rvst>div{padding:14px 16px}}
 @media(max-width:720px){.rvsteps{flex-direction:column}.rvarrow{display:none}}
+
+/* conversation on a submission (staff, brand and creator) */
+.tms{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:12px;max-height:min(420px,52dvh);overflow:auto}
+.tm{display:flex;gap:10px}
+.tm>div{background:var(--soft);border-radius:14px;padding:9px 13px;min-width:0;flex:0 1 auto;max-width:100%}
+.tm.staff>div{background:#EAF0F8}
+.tm b{font-size:14px}
+.tm small{color:var(--mute);font-size:12px;margin-left:8px}
+.tm-r{font-size:11px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;margin-left:8px;color:var(--mute)}
+.tm-r.staff{color:var(--b)}.tm-r.brand{color:var(--a)}.tm-r.talent{color:var(--g)}
+.tm-k{font-size:13px;font-weight:700;margin-top:2px;color:var(--mute)}
+.tm.k-a .tm-k{color:var(--a)}.tm.k-g .tm-k{color:var(--g)}
+.tm-t{white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;margin-top:2px}
+.tm-none{color:var(--mute);font-size:14px}
