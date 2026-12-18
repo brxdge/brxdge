@@ -114,7 +114,7 @@
   let savedView = 'list';
   try { savedView = localStorage.getItem(VIEW_KEY) === 'grid' ? 'grid' : 'list'; } catch (e) { /* storage blocked */ }
   // cq/csort/cview: the Campaigns page's own search box, sort and list/grid view
-  const ui = { page: 'overview', rc: 'all', q: '', f: { creators: 'all', brands: 'all', campaigns: 'all' }, showArch: false, cq: '', csort: 'deadline', cview: savedView, drawer: null,
+  const ui = { page: 'overview', rc: 'all', q: '', f: { creators: 'all', brands: 'all', campaigns: 'all', ov: 'all' }, ovAll: false, showArch: false, cq: '', csort: 'deadline', cview: savedView, drawer: null,
     // the Content page's own search, filters, sort, view and ticked rows
     ct: { q: '', camp: 'all', int: 'any', cli: 'any', sort: 'at', dir: 'desc', view: 'list', sel: new Set() } };
   const PAGES = ['overview', 'creators', 'brands', 'campaigns', 'content', 'reviews', 'approvals', 'reports', 'inbox', 'team'];
@@ -167,7 +167,7 @@
   const lnk = (p, t = 'View all') => `<button class="lnk" type="button" data-page="${p}">${t} ${ico('ar')}</button>`;
   const hello = (t, s, btns = '') => `<div class="hello"><div><h1 class="disp">${t}</h1><p>${s}</p></div>${btns ? `<div class="btns">${btns}</div>` : ''}</div>`;
   function kpis(list) {
-    return `<div class="kpis" style="--k:${list.length}">${list.map((k) => `<button type="button" class="kpi ${k.warn ? 'warn' : k.dwarn ? 'dwarn' : ''}" data-page="${k.p}"><span class="t"><span>${k.l}</span><span class="ic">${ico(k.i)}</span></span><b>${k.v}</b><span class="d">${k.d}</span></button>`).join('')}</div>`;
+    return `<div class="kpis" style="--k:${list.length}">${list.map((k) => `<button type="button" class="kpi ${k.warn ? 'warn' : k.dwarn ? 'dwarn' : ''}" ${k.go ? `data-go="${k.go}"` : `data-page="${k.p}"`}><span class="t"><span>${k.l}</span><span class="ic">${ico(k.i)}</span></span><b${typeof k.v === 'number' ? ` data-n="${k.v}"` : ''}>${k.v}</b><span class="d">${k.d}</span></button>`).join('')}</div>`;
   }
   function filters(key, opts) {
     return `<div class="filters" role="group" aria-label="Filter">${opts.map(([k, l, n]) => `<button type="button" class="${ui.f[key] === k ? 'on' : ''}" data-f="${key}:${k}" aria-pressed="${ui.f[key] === k}">${l}<em>${n}</em></button>`).join('')}</div>`;
@@ -179,6 +179,66 @@
     : what === 'creator'
       ? `<button class="btn dk" type="button" data-act="creator-add">+ Add creator</button>`
       : `<button class="btn${what === 'brand-dk' ? ' dk' : ''}" type="button" data-act="brand-add">+ Add brand login</button>`;
+
+
+  /* ---------- overview: everything that is waiting on the team ---------- */
+  // One list, most urgent first: sign-ups, content to check, brands who haven't
+  // answered, changes they asked for, replies from creators or brands, kit
+  // requests, unread messages and campaigns past their deadline.
+  function attention() {
+    const out = [];
+    const now = Date.now();
+    const put = (o) => out.push(o);
+    // content from creators nobody has looked at (3 or more in one campaign become one line)
+    const byCamp = new Map();
+    D.toReview.forEach(({ c, s: x }) => { if (!byCamp.has(c.id)) byCamp.set(c.id, { c, list: [] }); byCamp.get(c.id).list.push(x); });
+    byCamp.forEach(({ c, list }) => {
+      if (list.length >= 3) {
+        const oldest = Math.min(...list.map((x) => ts(x.at)));
+        put({ k: 'content', sev: now - oldest > 2 * DAY ? 2 : 1, t: oldest, ic: 'rv', tone: 'b', title: `${plural(list.length, 'submission')} to review`, sub: `${esc(c.name)} · ${esc(c.brandName)}`, attrs: `data-page="reviews" data-rc="${c.id}"` });
+      } else {
+        list.forEach((x) => {
+          const who = crInfo({ ref: x.ref, name: x.by });
+          put({ k: 'content', sev: now - ts(x.at) > 2 * DAY ? 2 : 1, t: ts(x.at), ic: KIND_IC[subKind(x)] || 'rv', tone: 'b', title: `<span class="hi">${esc(who.name)}</span> sent ${x.replaces ? 'a new version' : 'content'}`, sub: `${esc(x.name)} · ${esc(c.name)}`, attrs: `data-act="review-open" data-id="${c.id}" data-s="${esc(x.id)}"` });
+        });
+      }
+    });
+    // sent to a brand: no answer for 3+ days, or the changes they asked for
+    D.clientTodo.forEach((x) => {
+      const c = D.campaigns.find((y) => (y.submissions || []).includes(x));
+      if (!c) return;
+      const col = clCol(x);
+      if (col === 'chg') put({ k: 'brands', sev: 2, t: ts(x.client.decidedAt || x.client.sentAt), ic: 'cm', tone: 'a', title: `<span class="hi">${esc(brandWho(c))}</span> asked for changes`, sub: `${esc(x.name)} · ${esc(c.name)}`, attrs: `data-act="client-open" data-id="${c.id}" data-s="${esc(x.id)}"` });
+      else if (col === 'late') put({ k: 'brands', sev: 2, t: ts(x.client.sentAt), ic: 'ck', tone: 'r', title: `<span class="hi">${esc(brandWho(c))}</span> hasn’t answered yet`, sub: `${esc(x.name)} · sent ${esc(ago(x.client.sentAt))}`, attrs: `data-act="client-open" data-id="${c.id}" data-s="${esc(x.id)}"` });
+    });
+    // replies in a revision conversation that the team hasn't answered
+    D.campaigns.forEach((c) => (c.submissions || []).forEach((x) => {
+      if (x.state === 'replaced' || x.state === 'submitted') return;
+      const th = x.thread || [];
+      const m = th[th.length - 1];
+      if (!m || m.kind !== 'msg' || m.role === 'staff' || now - ts(m.at) > 14 * DAY) return;
+      const toBrand = m.role === 'brand' && x.client;
+      put({ k: 'content', sev: 1, t: ts(m.at), ic: 'cm', tone: 'b', title: `<span class="hi">${esc(m.by)}</span> wrote on a submission`, sub: `“${esc(String(m.text || '').slice(0, 70))}${String(m.text || '').length > 70 ? '…' : ''}” · ${esc(x.name)}`, attrs: `data-act="${toBrand ? 'client-open' : 'review-open'}" data-id="${c.id}" data-s="${esc(x.id)}"` });
+    }));
+    // brand asked for changes to a whole campaign plan
+    changesAsked().forEach(({ c, r }) => put({ k: 'brands', sev: 1, t: ts(r.at), ic: 'cm', tone: 'a', title: `<span class="hi">${esc(r.by)}</span> asked for changes`, sub: `Campaign plan · ${esc(c.name)}`, attrs: `data-camp="${c.id}"` }));
+    // new talent sign-ups, approved right from here
+    D.pending.forEach((a) => {
+      const c = byKey('a' + a.id);
+      put({ k: 'people', sev: 1, t: ts(a.createdAt), ic: 'cr', tone: 'a', title: `<span class="hi">${esc(a.name)}</span> signed up`, sub: esc(cSub(c)), attrs: `data-open="${c.key}"`, acts: `<div class="acts"><button class="btn sm" type="button" data-act="decline" data-id="${a.id}">Decline</button><button class="btn ok sm" type="button" data-act="approve" data-id="${a.id}">Approve</button></div>` });
+    });
+    D.kitAsks.forEach((a) => put({ k: 'people', sev: 1, t: ts(a.mediaKitRequestedAt), ic: 'mk', tone: 'b', title: `<span class="hi">${esc(a.name)}</span> asked for a media kit`, sub: 'Create their page on the roster', attrs: `data-open="a${a.id}"` }));
+    // unread contact-form messages
+    const fresh = D.messages.filter((m) => ts(m.receivedAt) > seenAt());
+    if (fresh.length) put({ k: 'msg', sev: 1, t: ts(fresh[0].receivedAt), ic: 'in', tone: 'n', title: fresh.length === 1 ? `<span class="hi">${esc(fresh[0].name)}</span> sent a message` : `${fresh.length} new messages in your inbox`, sub: fresh.length === 1 ? esc(String(fresh[0].message || '').slice(0, 80)) : `Latest from ${esc(fresh[0].name)}`, attrs: 'data-page="inbox"' });
+    // campaigns past their deadline, or due within two days
+    D.campaigns.filter((c) => LIVE.includes(c.status)).forEach((c) => {
+      const n = daysLeft(c.deadline);
+      if (n === null || n > 2) return;
+      put({ k: 'brands', sev: n < 0 ? 2 : 1, t: ts(c.deadline), ic: 'wa', tone: 'r', title: `<span class="hi">${esc(c.name)}</span> ${n < 0 ? `is ${plural(-n, 'day')} past its deadline` : n === 0 ? 'is due today' : `is due in ${plural(n, 'day')}`}`, sub: `${esc(c.brandName)} · ${esc(fmtDay(c.deadline, false))}`, attrs: `data-camp="${c.id}"` });
+    });
+    return out.sort((a, b) => b.sev - a.sev || a.t - b.t);
+  }
 
   /* ======================= PAGES ======================= */
   const VIEW = {
@@ -192,30 +252,74 @@
       const dueWeek = live.filter((c) => { const n = daysLeft(c.deadline); return n !== null && n >= 0 && n <= 7; }).length;
       const drafts = D.campaigns.filter((c) => c.status === 'draft').length;
       const overdue = live.filter((c) => { const n = daysLeft(c.deadline); return n !== null && n < 0; }).length;
-      const visible = D.roster.filter((r) => !r.hidden).length;
-      let h = hello(`${greet()}, ${esc(D.me)}`, 'Here is who is waiting on you, and how BRXDGE creators, brands and campaigns are doing.', btnAdd('campaign'));
+      const queue = attention();
+      const urgent = queue.filter((i) => i.sev === 2).length;
+      const cl = clItems().map((x) => clCol(x.s));
+      const brandWaiting = cl.filter((k) => k === 'wait' || k === 'late').length;
+      const approvedMonth = clItems().filter(({ s }) => s.client.status === 'approved' && Date.now() - ts(s.client.decidedAt) < 30 * DAY).length;
+
+      let h = `<div class="ovx">`;
+      h += hello(`${greet()}, ${esc(D.me)}`,
+        queue.length ? `${plural(queue.length, 'thing')} waiting on you${urgent ? `, ${urgent} of them urgent` : ''}. Start with the list below.` : 'You are all caught up. Nothing is waiting on you right now.',
+        `${btnAdd('campaign')}<button class="btn" type="button" data-act="creator-add">+ Add creator</button>`);
       h += kpis([
-        { l: 'Waiting for review', v: D.pending.length, d: D.pending.length ? 'Talent sign-ups' : 'All caught up', i: 'wa', warn: D.pending.length > 0, p: 'creators' },
-        { l: 'Creators and pages', v: D.roster.length, d: `${visible} on the public site`, i: 'cr', p: 'creators' },
-        { l: 'Combined reach', v: fmtNum(totalReach), d: 'Followers across platforms', i: 'rc', p: 'creators' },
-        { l: 'Talent logins', v: approved.length, d: `${linkedApproved.length} linked to a media kit`, i: 'mk', p: 'creators' },
-        { l: 'Brand logins', v: activeBrands.length, d: `${brandsMonth} signed in this month`, i: 'br', p: 'brands' },
+        { l: 'Needs attention', v: queue.length, d: urgent ? `${urgent} urgent` : queue.length ? 'Nothing overdue' : 'All caught up', i: 'wa', warn: urgent > 0, go: 'ov-queue' },
         { l: 'Live campaigns', v: live.length, d: overdue ? `${overdue} past the deadline` : dueWeek ? `${dueWeek} due in the next 7 days` : plural(drafts, 'draft'), i: 'cp', dwarn: overdue > 0, p: 'campaigns' },
+        { l: 'To review', v: D.toReview.length, d: brandWaiting ? `${brandWaiting} more waiting on brands` : 'Content from creators', i: 'rv', p: 'reviews' },
+        { l: 'Brand approved', v: approvedMonth, d: 'Pieces, last 30 days', i: 'ca', p: 'approvals' },
+        { l: 'Creators and pages', v: D.roster.length, d: `${approved.length} logins · ${fmtNum(totalReach)} reach`, i: 'cr', p: 'creators' },
+        { l: 'Brand logins', v: activeBrands.length, d: `${brandsMonth} signed in this month`, i: 'br', p: 'brands' },
       ]);
-      const waiting = D.pending.slice(0, 6).map((a) => {
-        const c = byKey('a' + a.id);
-        return `<div class="row" data-open="${c.key}" role="button" tabindex="0">${av(a.name, c.ros && c.ros.photo)}<div class="info"><b>${esc(a.name)}</b><small>${esc(cSub(c))}</small></div><div class="acts"><button class="btn sm" type="button" data-act="decline" data-id="${a.id}">Decline</button><button class="btn ok sm" type="button" data-act="approve" data-id="${a.id}">Approve</button></div></div>`;
-      }).join('');
+
+      // 1. what needs doing, most urgent first
+      const f = ui.f.ov;
+      const cnt = (k) => queue.filter((i) => k === 'all' || i.k === k).length;
+      const chips = queue.length > 5 ? filters('ov', [['all', 'All', cnt('all')], ['content', 'Content', cnt('content')], ['brands', 'Brands', cnt('brands')], ['people', 'Creators', cnt('people')], ['msg', 'Messages', cnt('msg')]].filter(([k, , n]) => k === 'all' || n)) : '';
+      const shown = queue.filter((i) => f === 'all' || i.k === f);
+      const LIMIT = 7;
+      const vis = ui.ovAll ? shown : shown.slice(0, LIMIT);
+      const rows = vis.map((i) => `<div class="row ax${i.sev === 2 ? ' urgent' : ''}" ${i.attrs} role="button" tabindex="0"><span class="axi ${i.tone}">${ico(i.ic)}</span><div class="info"><b>${i.title}</b><small>${i.sub}</small></div>${i.acts || `<span class="ago">${esc(ago(i.t))}</span>`}</div>`).join('');
+      const more = shown.length > LIMIT ? `<div class="more"><button class="btn sm" type="button" data-act="ov-more">${ui.ovAll ? 'Show fewer' : `Show ${shown.length - LIMIT} more`}</button></div>` : '';
+      const allClear = `<div class="empty ok">${ico('ok', '')}<b>You are all caught up</b>No sign-ups, submissions, brand answers or messages are waiting for you.</div>`;
+      const qCard = `<section class="card" id="ov-queue" style="order:1"><header><div><h3>Needs your attention</h3><p>${queue.length ? 'Most urgent first' : 'Nothing is waiting'}</p></div>${queue.length ? `<span class="ch ${urgent ? 'r' : 'b'}">${queue.length} open</span>` : ''}</header>${chips ? `<div class="ovtools">${chips}</div>` : ''}${rows ? rows + more : allClear}</section>`;
+
+      // 2. where every piece of content stands
+      const stage = (x) => {
+        if (x.client && x.client.status === 'approved') return 'ok';
+        if (x.state === 'changes' || (x.client && x.client.status === 'changes')) return 'chg';
+        if (x.client) return clCol(x) === 'late' ? 'late' : 'wait';
+        if (x.state === 'approved') return 'ready';
+        return x.review && x.review.startedAt ? 'doing' : 'todo';
+      };
+      const PS = [['todo', 'Not started', '#B9B4AA', 'reviews'], ['doing', 'In internal review', '#5B8FC9', 'reviews'], ['ready', 'Approved, not sent to brand', '#8E7CC3', 'reviews'], ['wait', 'Awaiting brand', '#D9A63A', 'approvals'], ['late', 'Brand overdue', '#C23A27', 'approvals'], ['chg', 'Changes requested', '#E08A3C', 'approvals'], ['ok', 'Brand approved', '#2E9E68', 'approvals']];
+      const sc = {};
+      rvItems().forEach(({ s }) => { const k = stage(s); sc[k] = (sc[k] || 0) + 1; });
+      const totalSub = Object.values(sc).reduce((a, b) => a + b, 0);
+      const pipeBar = `<div class="pbar" role="img" aria-label="Content by stage">${PS.filter(([k]) => sc[k]).map(([k, l, col]) => `<i style="flex:${sc[k]};background:${col}" title="${esc(l)}: ${sc[k]}"></i>`).join('')}</div>`;
+      const pipeRows = PS.map(([k, l, col, pg]) => `<button type="button" class="pl${sc[k] ? '' : ' z'}" data-page="${pg}"><span class="dot" style="background:${col}"></span><span class="lb">${l}</span><b>${sc[k] || 0}</b></button>`).join('');
+      const contentCard = card('Content pipeline', totalSub ? `${plural(totalSub, 'piece')} across ${plural(D.campaigns.filter((c) => (c.submissions || []).some((x) => x.state !== 'replaced')).length, 'campaign')}` : 'From upload to brand approval',
+        totalSub ? `<div class="pad">${pipeBar}<div class="pls">${pipeRows}</div></div>` : empty('No content yet', 'Creators’ uploads and links appear here and move left to right as they are reviewed.', 'rv'));
+
+      // 3. the talent funnel
       const total = t.length;
       const st = (n, l, c, col) => `<div class="stage"><div class="l"><span><i>${n}</i>${l}</span><b>${c}</b></div><div class="tr"><i style="width:${total ? Math.round(c / total * 100) : 0}%;background:${col}"></i></div></div>`;
-      const decided = approved.length + declined.length;
-      const pipe = `<div class="pad">${st(1, 'Talent accounts', total, '#141414')}${st(2, 'Waiting for review', D.pending.length, '#D9A63A')}${st(3, 'Approved', approved.length, '#2E9E68')}${st(4, 'Linked to a media kit', linkedApproved.length, '#5B8FC9')}${st(5, 'Declined', declined.length, '#C9705B')}<div class="rates"><div>Approval rate<b>${decided ? Math.round(approved.length / decided * 100) + '%' : '—'}</b></div><div>Roster with a login<b>${D.roster.length ? Math.round(D.linked.size / D.roster.length * 100) + '%' : '—'}</b></div></div></div>`;
-      h += `<div class="cols">${card('Waiting for review', 'Talent who signed up on the site', waiting || empty('All caught up', 'New talent sign-ups land here first.'), D.pending.length ? lnk('creators', `View all ${D.pending.length}`) : '')}${card('Talent pipeline', 'From sign-up to a live media kit', pipe, `<span class="cnt">${plural(total, 'account')}</span>`)}</div>`;
-      // what's due next: live and draft campaigns with a deadline, soonest first
-      const upcoming = D.campaigns.filter((c) => c.status !== 'completed' && c.deadline).sort((x, y) => x.deadline.localeCompare(y.deadline)).slice(0, 5)
-        .map((c) => { const [due, late] = dueText(c); return `<div class="row" data-camp="${c.id}" role="button" tabindex="0">${blogo(c.brandName)}<div class="info"><b>${esc(c.name)}</b><small>${esc(c.brandName)} · ${esc(fmtDay(c.deadline, false))} · <span class="${late}">${due}</span></small></div>${cchip(c.status)}</div>`; }).join('');
-      h += `<div class="cols">${card('Upcoming deadlines', 'Campaigns that aren’t finished, soonest first', upcoming || empty(D.campaigns.length ? 'Nothing due' : 'No campaigns yet', D.campaigns.length ? 'Campaigns with a final deadline show up here.' : 'Start one with Add campaign.', 'cp'), D.campaigns.length ? lnk('campaigns') : '')}${card('Activity', 'Latest across BRXDGE', activity())}</div>`;
-      return h;
+      const talentCard = card('Talent pipeline', 'From sign-up to a live media kit',
+        `<div class="pad">${st(1, 'Talent accounts', total, '#141414')}${st(2, 'Waiting for review', D.pending.length, '#D9A63A')}${st(3, 'Approved', approved.length, '#2E9E68')}${st(4, 'Linked to a media kit', linkedApproved.length, '#5B8FC9')}${declined.length ? st(5, 'Declined', declined.length, '#C9705A') : ''}</div>`,
+        D.pending.length ? lnk('creators', 'Review') : '');
+      const ord = (html, n) => html.replace('<section class="card"', `<section class="card" style="order:${n}"`);
+
+      // 4. live campaigns ranked by risk, and what just happened
+      const risk = (c) => { const n = daysLeft(c.deadline); return n === null ? 9999 : n; };
+      const health = live.slice().sort((a, b) => risk(a) - risk(b) || a.name.localeCompare(b.name)).slice(0, 6).map((c) => {
+        const [due, late] = dueText(c), tt = cTot(c);
+        const flags = `${subMark(c)}${reviewMark(c)}`;
+        return `<div class="row" data-camp="${c.id}" role="button" tabindex="0">${blogo(c.brandName)}<div class="info"><b>${esc(c.name)}</b><small>${esc(c.brandName)}${c.deadline ? ` · ${esc(fmtDay(c.deadline, false))} · <span class="${late}">${due}</span>` : ''}</small>${flags ? `<div class="flags">${flags}</div>` : ''}</div><div class="hl">${pbar(tt.a, c.deliverables, 'g', 'Approved')}</div>${cchip(c.status)}</div>`;
+      }).join('');
+      const liveCard = card('Live campaigns', 'Soonest deadline first, with progress', health || empty(D.campaigns.length ? 'No live campaigns' : 'No campaigns yet', D.campaigns.length ? 'Campaigns set to Active, In review or Wrapping up show here.' : 'Start one with Add campaign.', 'cp'), D.campaigns.length ? lnk('campaigns') : '');
+      const actCard = card('Activity', 'Latest across BRXDGE', activity());
+      // two columns on a wide screen; on a phone one list in the order that matters
+      h += `<div class="cols ov"><div class="stk">${qCard}${ord(liveCard, 3)}${ord(talentCard, 5)}</div><div class="stk">${ord(contentCard, 2)}${ord(actCard, 4)}</div></div>`;
+      return h + '</div>';
     },
 
     creators() {
@@ -388,11 +492,15 @@
       ev.push({ t: c.createdAt, html: `<b>${esc(c.name)}</b> campaign was added${c.createdBy ? ` by ${esc(c.createdBy)}` : ''}` });
       (c.brandReviews || []).forEach((r) => ev.push({ t: r.at, html: `<b>${esc(r.by)}</b> ${r.state === 'approved' ? 'approved' : 'asked for changes on'} <b>${esc(c.name)}</b>` }));
       c.creators.forEach((x) => { if (x.joinedAt) ev.push({ t: x.joinedAt, html: `<b>${esc(crInfo(x).name)}</b> joined <b>${esc(c.name)}</b>` }); });
-      (c.submissions || []).forEach((x) => ev.push({ t: x.at, html: `<b>${esc(crInfo({ ref: x.ref, name: x.by }).name)}</b> sent ${x.replaces ? 'a new version' : 'content'} for <b>${esc(c.name)}</b>` }));
+      (c.submissions || []).forEach((x) => {
+        ev.push({ t: x.at, html: `<b>${esc(crInfo({ ref: x.ref, name: x.by }).name)}</b> sent ${x.replaces ? 'a new version' : 'content'} for <b>${esc(c.name)}</b>` });
+        if (x.client && x.client.sentAt) ev.push({ t: x.client.sentAt, html: `<b>${esc(x.name)}</b> was sent to ${esc(brandWho(c))}` });
+        (x.thread || []).forEach((m) => { if (m.kind === 'approved' || m.kind === 'changes') ev.push({ t: m.at, html: `<b>${esc(m.by)}</b> ${m.kind === 'approved' ? 'approved' : 'asked for changes on'} <b>${esc(x.name)}</b>` }); });
+      });
     });
     D.kitAsks.forEach((a) => ev.push({ t: a.mediaKitRequestedAt, html: `<b>${esc(a.name)}</b> asked for a media kit` }));
     D.messages.slice(0, 20).forEach((m) => ev.push({ t: m.receivedAt, html: `<b>${esc(m.name)}</b> sent a message` }));
-    const top = ev.filter((e) => ts(e.t)).sort((a, b) => ts(b.t) - ts(a.t)).slice(0, 6);
+    const top = ev.filter((e) => ts(e.t)).sort((a, b) => ts(b.t) - ts(a.t)).slice(0, 8);
     if (!top.length) return empty('Nothing yet', 'Sign-ups, sign-ins, campaigns and report updates show up here.', 'ov');
     return top.map((e) => `<div class="row static"><div class="info"><span class="evt">${e.html}</span><small>${esc(ago(e.t))}</small></div></div>`).join('');
   }
@@ -548,10 +656,39 @@
     if (ui.q.trim() && ui.page === 'overview') ui.page = 'search';
     if (!ui.q.trim() && ui.page === 'search') ui.page = 'overview';
     nav();
+    const changed = render.last !== ui.page;
+    render.last = ui.page;
+    $('#main').classList.toggle('fresh', changed);
     $('#main').innerHTML = VIEW[ui.page]();
     if (ui.page === 'content') ctPaint();
+    if (changed) countUp($('#main'));
     document.title = `${TITLES[ui.page]} | Campaign Workspace`;
   }
+
+  // numbers on the tiles count up when you arrive on a page, not on every refresh
+  function countUp(root) {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    root.querySelectorAll('[data-n]').forEach((el) => {
+      const end = Number(el.dataset.n);
+      if (!(end > 0)) return;
+      const t0 = performance.now();
+      const step = (now) => {
+        const p = Math.min(1, (now - t0) / 700);
+        el.textContent = Math.round(end * (1 - Math.pow(1 - p, 3)));
+        if (p < 1 && el.isConnected) requestAnimationFrame(step);
+        else el.textContent = end;
+      };
+      el.textContent = 0;
+      requestAnimationFrame(step);
+    });
+  }
+
+  // the Overview keeps itself fresh while it is open and you are not in the middle of something
+  setInterval(() => {
+    if (document.hidden || ui.page !== 'overview' || ui.drawer || ui.q || !D) return;
+    if (document.querySelector('#main button[disabled]') || !$('#pop').hidden) return;
+    refresh().catch(() => { /* try again next time */ });
+  }, 30000);
 
   function go(p) {
     if (!PAGES.includes(p) && p !== 'search') p = 'overview';
@@ -1679,6 +1816,7 @@
       });
     },
     'arch-toggle'() { ui.showArch = !ui.showArch; render(); },
+    'ov-more'() { ui.ovAll = !ui.ovAll; render(); },
     'cl-send'(t) { return clientAct(t, { action: 'send' }, 'Sent to the brand.', 'client'); },
     'cl-remind'(t) { return clientAct(t, { action: 'remind' }, 'Reminder sent.'); },
     'cl-approve'(t) { if (!confirm('Record that the brand approved this? Use this when they said yes by email or message.')) return; return clientAct(t, { action: 'approve' }, 'Recorded. The brand approved it.'); },
@@ -1962,7 +2100,7 @@
     if (!e.target.closest('#pop,[data-act="camp-menu"]')) closePop();
     const link = e.target.closest('a[href]');
     if (link && !link.dataset.act) return;
-    const t = e.target.closest('[data-act],[data-page],[data-open],[data-f],[data-view],[data-camp]');
+    const t = e.target.closest('[data-act],[data-page],[data-open],[data-f],[data-view],[data-camp],[data-go]');
     if (!t || t.tagName === 'SELECT') return;
     if (t.dataset.act) {
       const fn = ACT[t.dataset.act];
@@ -1980,7 +2118,8 @@
       return;
     }
     if (t.dataset.camp) { closeBell(); openDrawer({ type: 'camp', id: Number(t.dataset.camp), live: true }); return; }
-    if (t.dataset.page) { go(t.dataset.page); return; }
+    if (t.dataset.go) { const el = document.getElementById(t.dataset.go); if (el) el.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); return; }
+    if (t.dataset.page) { if (t.dataset.rc) ui.rc = t.dataset.rc; go(t.dataset.page); return; }
     if (t.dataset.open) { closeBell(); openDrawer({ type: 'creator', key: t.dataset.open, live: true }); }
   });
 
