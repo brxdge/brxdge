@@ -907,7 +907,7 @@ module.exports = function registerPortal(app, { db, requireAuth, sendEmail, getF
         };
       });
     const roster = getFullRoster().map((t) => ({
-      id: t.id, name: t.name, niche: t.niche || '', photo: t.photo || '', hidden: !!t.hidden, email: t.email || '', slug: slugify(t.name),
+      id: t.id, name: t.name, niche: t.niche || '', photo: t.photo || '', hidden: !!t.hidden, email: t.email || '', location: t.location || '', slug: slugify(t.name),
       socials: (t.socials || []).map((x) => ({ platform: x.platform || '', url: x.url || '', followers: x.followers || '', count: parseFollowers(x.followers) })),
     }));
     const team = db.prepare(`SELECT username, createdAt FROM managers ORDER BY createdAt ASC`).all();

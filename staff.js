@@ -421,8 +421,9 @@
 
     reports() {
       const tab = ui.q ? 'brand' : rpt.tab;
-      const tabs = `<div class="rtabs" role="tablist">${[['perf', 'Performance'], ['brand', 'Brand reports']].map(([k, l]) => `<button type="button" role="tab" data-act="rp-tab" data-k="${k}" aria-selected="${tab === k}" class="${tab === k ? 'on' : ''}">${l}${k === 'brand' ? `<em>${D.reports.length}</em>` : ''}</button>`).join('')}</div>`;
-      const ranges = tab === 'perf' ? `<div class="filters" role="group" aria-label="Period">${[['30', 'Last 30 days'], ['90', 'Last 90 days'], ['all', 'All time']].map(([k, l]) => `<button type="button" data-act="rp-range" data-k="${k}" class="${rpt.range === k ? 'on' : ''}" aria-pressed="${rpt.range === k}">${l}</button>`).join('')}</div>` : '';
+      const tabs = `<div class="rtabs" role="tablist">${[['perf', 'Performance'], ['indiv', 'Individual'], ['brand', 'Brand reports']].map(([k, l]) => `<button type="button" role="tab" data-act="rp-tab" data-k="${k}" aria-selected="${tab === k}" class="${tab === k ? 'on' : ''}">${l}${k === 'brand' ? `<em>${D.reports.length}</em>` : ''}</button>`).join('')}</div>`;
+      const ranges = tab === 'perf' || tab === 'indiv' ? `<div class="filters" role="group" aria-label="Period">${[['30', 'Last 30 days'], ['90', 'Last 90 days'], ['all', 'All time']].map(([k, l]) => `<button type="button" data-act="rp-range" data-k="${k}" class="${rpt.range === k ? 'on' : ''}" aria-pressed="${rpt.range === k}">${l}</button>`).join('')}</div>` : '';
+      if (tab === 'indiv') return hello('Individual report', 'Search a creator or page by name to see how they are doing and download their report.') + `<div class="rbar noprint">${tabs}${ranges}</div>` + indivView();
       if (tab === 'perf') return hello('Reports', 'How your campaigns, creators and brands are performing. The brand reports you share with a passcode are under Brand reports.') + `<div class="rbar">${tabs}${ranges}</div>` + perfView();
       const list = D.reports.filter(rMatch).sort((a, b) => ts(b.updatedAt) - ts(a.updatedAt));
       const cards = list.map((r) => {
@@ -540,7 +541,7 @@
 
   /* ---------- Reports: how the campaigns are performing ---------- */
   // The brand reports (shareable, with a passcode) live under their own tab.
-  const rpt = { tab: 'perf', range: '30' };
+  const rpt = { tab: 'perf', range: '30', who: '' }; // who: the creator key (D.creators) shown on the Individual tab
   const dur = (ms) => {
     if (!(ms >= 0)) return '—';
     const h = ms / 3600000;
@@ -558,21 +559,102 @@
     const revisions = all.flatMap(({ c, s }) => (s.thread || []).filter((m) => m.kind === 'changes' && inR(m.at)).map((m) => ({ c, s, m })));
     return { since, inR, all, pieces, decided, approved, revisions };
   }
+  /* ---------- Reports: one creator ---------- */
+  const indivRefs = (c) => new Set([c.ros && 'r:' + c.ros.id, c.acc && 'a:' + c.acc.id].filter(Boolean));
+  function indivData(c) {
+    const P = perfData();
+    const refs = indivRefs(c);
+    const mine = P.all.filter(({ s }) => refs.has(s.ref));
+    const pieces = mine.filter(({ s }) => s.state !== 'replaced' && P.inR(s.at));
+    const decided = mine.filter(({ s }) => s.client && P.inR(s.client.decidedAt));
+    const approved = decided.filter(({ s }) => s.client.status === 'approved');
+    const revisions = mine.flatMap(({ c: cp, s }) => (s.thread || []).filter((m) => m.kind === 'changes' && P.inR(m.at)).map((m) => ({ c: cp, s, m })));
+    const camps = D.campaigns.filter((cp) => cp.creators.some((x) => refs.has(x.ref)) || mine.some(({ c: q }) => q.id === cp.id)).map((cp) => {
+      const inC = (x) => x.c.id === cp.id;
+      return { c: cp, sent: pieces.filter(inC).length, ok: approved.filter(inC).length, rev: revisions.filter(inC).length };
+    }).sort((a, b) => (b.sent + b.ok) - (a.sent + a.ok) || a.c.name.localeCompare(b.c.name));
+    const name = cName(c).trim().toLowerCase();
+    const reps = D.reports.filter((r) => r.creators.some((n) => String(n).trim().toLowerCase() === name));
+    const recent = mine.filter(({ s }) => s.state !== 'replaced').sort((a, b) => ts(b.s.at) - ts(a.s.at)).slice(0, 12);
+    return { P, pieces, decided, approved, revisions, camps, reps, recent, toApprove: avg(approved.map(({ s }) => ts(s.client.decidedAt) - ts(s.at)).filter((n) => n >= 0)) };
+  }
+  const indivPlace = (c) => (c.ros && c.ros.location) || '';
+  function indivView() {
+    const c = byKey(rpt.who);
+    const search = `<div class="fl assign noprint"><label for="rpq">Find a creator or page</label><input id="rpq" type="search" placeholder="Search by name" autocomplete="off"><div class="assign-res" id="rpRes" hidden></div></div>`;
+    if (!c) return search + empty('Pick someone to start', 'Their numbers, campaigns and content show here, ready to download.', 'cr');
+    const d = indivData(c);
+    const rangeName = rpt.range === 'all' ? 'all time' : `the last ${rpt.range} days`;
+    const tile = (l, v, sub, i) => `<div class="kpi"><span class="t"><span>${l}</span><span class="ic">${ico(i)}</span></span><b>${v}</b><span class="d">${sub}</span></div>`;
+    const firstTime = d.approved.filter(({ s }) => !s.replaces).length;
+    const socials = c.ros ? c.ros.socials.filter((x) => x.platform) : [];
+    const meta = [c.ros && c.ros.niche, c.acc && c.acc.niche, indivPlace(c), c.acc ? c.acc.email : c.ros && c.ros.email].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i);
+    const head = `<section class="card indiv-hd"><div class="pad"><div class="who">${av(cName(c), (c.ros && c.ros.photo) || '', 'xl')}<div class="info"><h2 class="disp" style="font-size:30px;text-transform:uppercase">${esc(cName(c))}</h2><p class="muted">${esc(meta.join(' · ') || cSub(c))}</p>${socials.length ? `<div class="chips">${socials.map((x) => `<span class="ch n">${esc(x.platform)}${x.followers ? ` ${esc(x.followers)}` : ''}</span>`).join('')}</div>` : ''}</div>
+      <div class="acts noprint"><button class="btn dk sm" type="button" data-act="rp-print">Download PDF</button><button class="btn sm" type="button" data-act="rp-csv">Download CSV</button><button class="btn sm" type="button" data-act="rp-clear">Change</button></div></div>
+      <p class="muted" style="font-size:13px;margin-top:10px">Covers ${esc(rangeName)} · made ${esc(date(new Date().toISOString()))}</p></div></section>`;
+    const kp = `<div class="kpis" style="--k:5">${[
+      tile('Submitted', d.pieces.length, 'Pieces sent', 'fi'),
+      tile('Brand approved', d.approved.length, d.approved.length ? `${firstTime} approved first time` : 'None yet', 'ca'),
+      tile('Approval rate', pct(d.approved.length, d.decided.length), d.decided.length ? `of ${plural(d.decided.length, 'brand answer')}` : 'No brand answers yet', 'ok'),
+      tile('Time to approval', dur(d.toApprove), 'From upload to brand yes', 'ck'),
+      tile('Revision requests', d.revisions.length, d.revisions.length ? 'Changes asked for' : 'None asked', 'un'),
+    ].join('')}</div>`;
+    const crow = d.camps.map((r) => { const [due, late] = dueText(r.c); return `<tr><td class="lead"><span class="who">${blogo(r.c.brandName)}<span><b>${esc(r.c.name)}</b><small>${esc(r.c.brandName)}</small></span></span></td><td data-l="Status">${esc(CST[r.c.status] ? CST[r.c.status][0] : r.c.status)}</td><td data-l="Sent">${r.sent}</td><td data-l="Approved">${r.ok}</td><td data-l="Revisions">${r.rev}</td><td data-l="Due"><span class="${late}">${r.c.deadline ? esc(due) : '—'}</span></td></tr>`; }).join('');
+    const camps = `<section class="card scroll" style="margin-top:18px"><header><div><h3>Campaigns</h3><p>${plural(d.camps.length, 'campaign')} they are on or have sent content to</p></div></header>${crow
+      ? `<table class="stack"><thead><tr><th>Campaign</th><th>Status</th><th>Sent</th><th>Approved</th><th>Revisions</th><th>Due</th></tr></thead><tbody>${crow}</tbody></table>`
+      : empty('Not on a campaign yet', 'Add them from a campaign’s drawer.', 'cp')}</section>`;
+    const rows = d.recent.map(({ c: cp, s: x }) => { const cl = clCol(x); return `<div class="row static"><div class="info"><b>${esc(x.name)}</b><small>${esc(cp.name)} · ${esc(date(x.at, false))} · v${version(cp, x)}</small></div><span class="ch ${CT_INT_TONE[rvCol(x)]}">Internal: ${CT_INT[rvCol(x)]}</span><span class="ch ${cl ? CT_CLI_TONE[cl] : 'n'}">Brand: ${cl ? CT_CLI[cl] : 'Not sent'}</span></div>`; }).join('');
+    const content = `<section class="card" style="margin-top:18px"><header><div><h3>Latest content</h3><p>Their ${Math.min(12, d.recent.length)} most recent pieces, all time</p></div></header>${rows || '<div class="pad muted">Nothing sent yet.</div>'}</section>`;
+    const reps = `<section class="card" style="margin-top:18px"><header><div><h3>In brand reports</h3><p>${plural(d.reps.length, 'report')}</p></div></header>${d.reps.length ? d.reps.map((r) => `<div class="row static"><div class="info"><b>${esc(r.title || r.brandName)}</b><small>${esc(r.brandName)} · updated ${esc(date(r.updatedAt, false))}</small></div></div>`).join('') : '<div class="pad muted">Not in a brand report yet.</div>'}</section>`;
+    return search + `<div class="indiv">${head}${kp}${camps}${content}${reps}</div>`;
+  }
+  function indivCsv() {
+    const c = byKey(rpt.who);
+    if (!c) return;
+    const d = indivData(c);
+    const rangeName = rpt.range === 'all' ? 'All time' : `Last ${rpt.range} days`;
+    const lines = [
+      ['Individual report', cName(c)], ['Period', rangeName], ['Made', new Date().toISOString().slice(0, 10)], [],
+      ['Submitted', d.pieces.length], ['Brand approved', d.approved.length], ['Approval rate', pct(d.approved.length, d.decided.length)],
+      ['Time to approval', dur(d.toApprove)], ['Revision requests', d.revisions.length], [],
+      ['Campaign', 'Brand', 'Status', 'Sent', 'Approved', 'Revisions'],
+      ...d.camps.map((r) => [r.c.name, r.c.brandName, CST[r.c.status] ? CST[r.c.status][0] : r.c.status, r.sent, r.ok, r.rev]), [],
+      ['Content', 'Campaign', 'Version', 'Submitted', 'Internal review', 'Brand approval'],
+      ...d.recent.map(({ c: cp, s: x }) => [x.name, cp.name, version(cp, x), x.at ? new Date(ts(x.at)).toISOString().slice(0, 10) : '', CT_INT[rvCol(x)], clCol(x) ? CT_CLI[clCol(x)] : 'Not sent']),
+    ];
+    const url = URL.createObjectURL(new Blob(['\ufeff' + lines.map((r) => r.map(csvCell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = `${cName(c).replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-report-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast('Report downloaded');
+  }
+  // search box on the Individual tab
+  document.addEventListener('input', (e) => {
+    if (e.target.id !== 'rpq') return;
+    const q = e.target.value.trim().toLowerCase();
+    const box = $('#rpRes');
+    if (!q) { box.hidden = true; box.innerHTML = ''; return; }
+    const score = (c) => { const n = cName(c).toLowerCase(); return n.startsWith(q) ? 0 : n.split(/\s+/).some((w) => w.startsWith(q)) ? 1 : n.includes(q) ? 2 : cSub(c).toLowerCase().includes(q) ? 3 : -1; };
+    const hits = D.creators.map((c) => ({ c, s: score(c) })).filter((h) => h.s >= 0).sort((a, b) => a.s - b.s || cName(a.c).localeCompare(cName(b.c))).slice(0, 8);
+    box.innerHTML = hits.length
+      ? hits.map(({ c }) => `<button type="button" class="ares" data-act="rp-who" data-k="${esc(c.key)}">${av(cName(c), c.ros && c.ros.photo, 's')}<span><b>${esc(cName(c))}</b><small>${esc(cSub(c))}</small></span><em>Report</em></button>`).join('')
+      : '<p class="muted" style="font-size:14px;padding:8px 4px">No one matches that name.</p>';
+    box.hidden = false;
+  });
   function perfView() {
     const P = perfData();
     const { pieces, decided, approved, revisions } = P;
-    const earned = approved.reduce((n, { c }) => n + (c.pay || 0), 0);
     const firstTime = approved.filter(({ s }) => !s.replaces).length;
     const toApprove = avg(approved.map(({ s }) => ts(s.client.decidedAt) - ts(s.at)).filter((n) => n >= 0));
     const tile = (l, v, d, i, cls = '') => `<div class="kpi ${cls}"><span class="t"><span>${l}</span><span class="ic">${ico(i)}</span></span><b>${v}</b><span class="d">${d}</span></div>`;
     const rangeName = rpt.range === 'all' ? 'all time' : `the last ${rpt.range} days`;
-    let h = `<div class="kpis" style="--k:6">${[
+    let h = `<div class="kpis" style="--k:5">${[
       tile('Submitted', pieces.length, 'Pieces creators sent', 'fi'),
       tile('Brand approved', approved.length, approved.length ? `${firstTime} approved first time` : 'None yet', 'ca'),
       tile('Approval rate', pct(approved.length, decided.length), decided.length ? `of ${plural(decided.length, 'brand answer')}` : 'No brand answers yet', 'ok'),
       tile('Time to approval', dur(toApprove), 'From upload to brand yes', 'ck'),
       tile('Revision requests', revisions.length, revisions.length ? 'Changes asked for' : 'None asked', 'un', revisions.length > 6 ? 'dwarn' : ''),
-      tile('Creator earnings', money(earned), 'Brand-approved posts', 'rc'),
     ].join('')}</div>`;
 
     // the last 8 weeks, week by week
@@ -602,25 +684,25 @@
       const ps = pieces.filter(mine), ap = approved.filter(mine), rv = revisions.filter(mine);
       const t = avg(ap.map(({ s }) => ts(s.client.decidedAt) - ts(s.at)).filter((n) => n >= 0));
       const tt = cTot(c);
-      return { c, sent: ps.length, ok: ap.length, rev: rv.length, t, earn: ap.length * (c.pay || 0), tot: tt, active: ps.length + ap.length + rv.length > 0 };
+      return { c, sent: ps.length, ok: ap.length, rev: rv.length, t, tot: tt, active: ps.length + ap.length + rv.length > 0 };
     }).filter((r) => r.active || LIVE.includes(r.c.status)).sort((a, b) => b.ok - a.ok || b.sent - a.sent || a.c.name.localeCompare(b.c.name));
     const crow = rows.slice(0, 12).map((r) => {
       const [due, late] = dueText(r.c);
       return `<tr class="click" data-camp="${r.c.id}" tabindex="0"><td class="lead"><span class="who">${blogo(r.c.brandName)}<span><b>${esc(r.c.name)}</b><small>${esc(r.c.brandName)}</small></span></span></td>
-        <td data-l="Progress">${pbar(r.tot.a, r.c.deliverables, 'g')}</td><td data-l="Sent">${r.sent}</td><td data-l="Approved">${r.ok}</td><td data-l="Revisions">${r.rev}</td><td data-l="Time to approval">${dur(r.t)}</td><td data-l="Earned">${money(r.earn)}</td><td data-l="Due"><span class="${late}">${r.c.deadline ? esc(due) : '—'}</span></td></tr>`;
+        <td data-l="Progress">${pbar(r.tot.a, r.c.deliverables, 'g')}</td><td data-l="Sent">${r.sent}</td><td data-l="Approved">${r.ok}</td><td data-l="Revisions">${r.rev}</td><td data-l="Time to approval">${dur(r.t)}</td><td data-l="Due"><span class="${late}">${r.c.deadline ? esc(due) : '—'}</span></td></tr>`;
     }).join('');
     h += `<section class="card scroll rpcamp" style="margin-top:18px"><header><div><h3>Campaigns</h3><p>Progress is all-time. The other numbers cover ${rangeName}.</p></div>${lnk('campaigns')}</header>${crow
-      ? `<table class="stack"><thead><tr><th>Campaign</th><th>Progress</th><th>Sent</th><th>Approved</th><th>Revisions</th><th>Time to approval</th><th>Earned</th><th>Due</th></tr></thead><tbody>${crow}</tbody></table>`
+      ? `<table class="stack"><thead><tr><th>Campaign</th><th>Progress</th><th>Sent</th><th>Approved</th><th>Revisions</th><th>Time to approval</th><th>Due</th></tr></thead><tbody>${crow}</tbody></table>`
       : empty('No campaigns yet', 'Start one with Add campaign.', 'cp')}</section>`;
 
     // creators and brands
     const by = new Map();
-    const slot = (c, x) => { const who = crInfo({ ref: x.ref, name: x.by }); const k = x.ref; if (!by.has(k)) by.set(k, { who, sent: 0, ok: 0, rev: 0, earn: 0 }); return by.get(k); };
+    const slot = (c, x) => { const who = crInfo({ ref: x.ref, name: x.by }); const k = x.ref; if (!by.has(k)) by.set(k, { who, sent: 0, ok: 0, rev: 0 }); return by.get(k); };
     pieces.forEach(({ c, s }) => { slot(c, s).sent++; });
-    approved.forEach(({ c, s }) => { const r = slot(c, s); r.ok++; r.earn += c.pay || 0; });
+    approved.forEach(({ c, s }) => { slot(c, s).ok++; });
     revisions.forEach(({ c, s }) => { slot(c, s).rev++; });
     const crList = [...by.values()].sort((a, b) => b.ok - a.ok || b.sent - a.sent || a.who.name.localeCompare(b.who.name)).slice(0, 8);
-    const crRows = crList.map((r) => `<div class="row${r.who.key ? '' : ' static'}" ${r.who.key ? `data-open="${r.who.key}" role="button" tabindex="0"` : ''}>${av(r.who.name, r.who.photo)}<div class="info"><b>${esc(r.who.name)}</b><small>${plural(r.sent, 'piece')} sent · ${r.ok} approved${r.rev ? ` · ${plural(r.rev, 'revision')}` : ''}</small></div><div class="pfn"><b>${money(r.earn)}</b><small>earned</small></div></div>`).join('');
+    const crRows = crList.map((r) => `<div class="row${r.who.key ? '' : ' static'}" ${r.who.key ? `data-open="${r.who.key}" role="button" tabindex="0"` : ''}>${av(r.who.name, r.who.photo)}<div class="info"><b>${esc(r.who.name)}</b><small>${plural(r.sent, 'piece')} sent · ${r.ok} approved${r.rev ? ` · ${plural(r.rev, 'revision')}` : ''}</small></div></div>`).join('');
 
     const bm = new Map();
     const bslot = (c) => { const k = c.brandName || 'Brand'; if (!bm.has(k)) bm.set(k, { name: k, sent: 0, answered: 0, times: [], waiting: 0, late: 0 }); return bm.get(k); };
@@ -2117,7 +2199,18 @@
         toast('Message deleted'); await refresh();
       });
     },
-    'rp-tab'(t) { rpt.tab = t.dataset.k === 'brand' ? 'brand' : 'perf'; render(); },
+    'rp-tab'(t) { rpt.tab = ['brand', 'indiv'].includes(t.dataset.k) ? t.dataset.k : 'perf'; render(); },
+    'rp-who'(t) { rpt.who = t.dataset.k; render(); },
+    'rp-clear'() { rpt.who = ''; render(); },
+    'rp-print'() {
+      const c = byKey(rpt.who);
+      const old = document.title;
+      document.title = `${c ? cName(c) : 'Creator'} - individual report`; // the default file name when saved as a PDF
+      const done = () => { document.title = old; window.removeEventListener('afterprint', done); };
+      window.addEventListener('afterprint', done);
+      window.print();
+    },
+    'rp-csv'() { indivCsv(); },
     'rp-range'(t) { rpt.range = ['30', '90', 'all'].includes(t.dataset.k) ? t.dataset.k : '30'; render(); },
     'team-add'() { openDrawer({ type: 'team-add' }); },
     async 'team-remove'(t) {
