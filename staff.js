@@ -561,18 +561,16 @@
   function perfView() {
     const P = perfData();
     const { pieces, decided, approved, revisions } = P;
-    const earned = approved.reduce((n, { c }) => n + (c.pay || 0), 0);
     const firstTime = approved.filter(({ s }) => !s.replaces).length;
     const toApprove = avg(approved.map(({ s }) => ts(s.client.decidedAt) - ts(s.at)).filter((n) => n >= 0));
     const tile = (l, v, d, i, cls = '') => `<div class="kpi ${cls}"><span class="t"><span>${l}</span><span class="ic">${ico(i)}</span></span><b>${v}</b><span class="d">${d}</span></div>`;
     const rangeName = rpt.range === 'all' ? 'all time' : `the last ${rpt.range} days`;
-    let h = `<div class="kpis" style="--k:6">${[
+    let h = `<div class="kpis" style="--k:5">${[
       tile('Submitted', pieces.length, 'Pieces creators sent', 'fi'),
       tile('Brand approved', approved.length, approved.length ? `${firstTime} approved first time` : 'None yet', 'ca'),
       tile('Approval rate', pct(approved.length, decided.length), decided.length ? `of ${plural(decided.length, 'brand answer')}` : 'No brand answers yet', 'ok'),
       tile('Time to approval', dur(toApprove), 'From upload to brand yes', 'ck'),
       tile('Revision requests', revisions.length, revisions.length ? 'Changes asked for' : 'None asked', 'un', revisions.length > 6 ? 'dwarn' : ''),
-      tile('Creator earnings', money(earned), 'Brand-approved posts', 'rc'),
     ].join('')}</div>`;
 
     // the last 8 weeks, week by week
@@ -602,25 +600,25 @@
       const ps = pieces.filter(mine), ap = approved.filter(mine), rv = revisions.filter(mine);
       const t = avg(ap.map(({ s }) => ts(s.client.decidedAt) - ts(s.at)).filter((n) => n >= 0));
       const tt = cTot(c);
-      return { c, sent: ps.length, ok: ap.length, rev: rv.length, t, earn: ap.length * (c.pay || 0), tot: tt, active: ps.length + ap.length + rv.length > 0 };
+      return { c, sent: ps.length, ok: ap.length, rev: rv.length, t, tot: tt, active: ps.length + ap.length + rv.length > 0 };
     }).filter((r) => r.active || LIVE.includes(r.c.status)).sort((a, b) => b.ok - a.ok || b.sent - a.sent || a.c.name.localeCompare(b.c.name));
     const crow = rows.slice(0, 12).map((r) => {
       const [due, late] = dueText(r.c);
       return `<tr class="click" data-camp="${r.c.id}" tabindex="0"><td class="lead"><span class="who">${blogo(r.c.brandName)}<span><b>${esc(r.c.name)}</b><small>${esc(r.c.brandName)}</small></span></span></td>
-        <td data-l="Progress">${pbar(r.tot.a, r.c.deliverables, 'g')}</td><td data-l="Sent">${r.sent}</td><td data-l="Approved">${r.ok}</td><td data-l="Revisions">${r.rev}</td><td data-l="Time to approval">${dur(r.t)}</td><td data-l="Earned">${money(r.earn)}</td><td data-l="Due"><span class="${late}">${r.c.deadline ? esc(due) : '—'}</span></td></tr>`;
+        <td data-l="Progress">${pbar(r.tot.a, r.c.deliverables, 'g')}</td><td data-l="Sent">${r.sent}</td><td data-l="Approved">${r.ok}</td><td data-l="Revisions">${r.rev}</td><td data-l="Time to approval">${dur(r.t)}</td><td data-l="Due"><span class="${late}">${r.c.deadline ? esc(due) : '—'}</span></td></tr>`;
     }).join('');
     h += `<section class="card scroll rpcamp" style="margin-top:18px"><header><div><h3>Campaigns</h3><p>Progress is all-time. The other numbers cover ${rangeName}.</p></div>${lnk('campaigns')}</header>${crow
-      ? `<table class="stack"><thead><tr><th>Campaign</th><th>Progress</th><th>Sent</th><th>Approved</th><th>Revisions</th><th>Time to approval</th><th>Earned</th><th>Due</th></tr></thead><tbody>${crow}</tbody></table>`
+      ? `<table class="stack"><thead><tr><th>Campaign</th><th>Progress</th><th>Sent</th><th>Approved</th><th>Revisions</th><th>Time to approval</th><th>Due</th></tr></thead><tbody>${crow}</tbody></table>`
       : empty('No campaigns yet', 'Start one with Add campaign.', 'cp')}</section>`;
 
     // creators and brands
     const by = new Map();
-    const slot = (c, x) => { const who = crInfo({ ref: x.ref, name: x.by }); const k = x.ref; if (!by.has(k)) by.set(k, { who, sent: 0, ok: 0, rev: 0, earn: 0 }); return by.get(k); };
+    const slot = (c, x) => { const who = crInfo({ ref: x.ref, name: x.by }); const k = x.ref; if (!by.has(k)) by.set(k, { who, sent: 0, ok: 0, rev: 0 }); return by.get(k); };
     pieces.forEach(({ c, s }) => { slot(c, s).sent++; });
-    approved.forEach(({ c, s }) => { const r = slot(c, s); r.ok++; r.earn += c.pay || 0; });
+    approved.forEach(({ c, s }) => { slot(c, s).ok++; });
     revisions.forEach(({ c, s }) => { slot(c, s).rev++; });
     const crList = [...by.values()].sort((a, b) => b.ok - a.ok || b.sent - a.sent || a.who.name.localeCompare(b.who.name)).slice(0, 8);
-    const crRows = crList.map((r) => `<div class="row${r.who.key ? '' : ' static'}" ${r.who.key ? `data-open="${r.who.key}" role="button" tabindex="0"` : ''}>${av(r.who.name, r.who.photo)}<div class="info"><b>${esc(r.who.name)}</b><small>${plural(r.sent, 'piece')} sent · ${r.ok} approved${r.rev ? ` · ${plural(r.rev, 'revision')}` : ''}</small></div><div class="pfn"><b>${money(r.earn)}</b><small>earned</small></div></div>`).join('');
+    const crRows = crList.map((r) => `<div class="row${r.who.key ? '' : ' static'}" ${r.who.key ? `data-open="${r.who.key}" role="button" tabindex="0"` : ''}>${av(r.who.name, r.who.photo)}<div class="info"><b>${esc(r.who.name)}</b><small>${plural(r.sent, 'piece')} sent · ${r.ok} approved${r.rev ? ` · ${plural(r.rev, 'revision')}` : ''}</small></div></div>`).join('');
 
     const bm = new Map();
     const bslot = (c) => { const k = c.brandName || 'Brand'; if (!bm.has(k)) bm.set(k, { name: k, sent: 0, answered: 0, times: [], waiting: 0, late: 0 }); return bm.get(k); };
