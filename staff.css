@@ -741,3 +741,29 @@ html.dark-mode .bpanel,html.dark-mode .pop,html.dark-mode .dr{box-shadow:0 18px 
 html.dark-mode .bpanel .it.new{background:#1d1b17}
 html.dark-mode .kpi .t span.ic{color:#bbb}
 html.dark-mode select,html.dark-mode input,html.dark-mode textarea{color-scheme:dark}
+
+/* ---------- Individual report ---------- */
+.indiv-hd .who{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.indiv-hd .info{flex:1;min-width:220px}
+.indiv-hd .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.indiv-hd .acts{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
+#rpq{width:100%;min-height:44px;border:1px solid var(--bd);border-radius:12px;padding:0 14px;background:var(--card);font-size:16px}
+.fl.assign + .indiv, .fl.assign + .empty{margin-top:16px}
+.indiv-hd + .kpis{margin-top:18px}
+/* saving as a PDF: only the report, on white paper */
+@media print{
+  html,html.dark-mode{color-scheme:light;--ink:#141414;--paper:#fff;--card:#fff;--line:#E6E3DE;--soft:#F0EEEA;--mute:#6B6B6B;--g:#1E8E5A;--b:#2767B0;--a:#9A6A0C;--r:#C23A27;--bd:#D9D5CE;--hov:#FBFAF8;--th:#FAF9F7;--tint-r:#FDEDEA;--tint-g:#EAF7F0;--tint-a:#FFF5DE;--tint-b:#EAF2FB;--br-r:#F3C8C0;--br-g:#C5E8D5;--br-a:#F0DBA6;--br-b:#C9DCF2;--mute2:#555;--ink2:#333}
+  .side,.top,.noprint,.scrim,.dr,.toast,.menu{display:none !important}
+  body{background:#fff}
+  .body{margin-left:0}
+  main{padding:0;max-width:none}
+  .hello{margin-bottom:12px}
+  @page{margin:14mm}
+  .hello p{display:none}
+  .indiv .kpis{grid-template-columns:repeat(5,minmax(0,1fr)) !important;gap:8px}
+  .indiv .kpi{min-height:0;padding:10px 12px}
+  .indiv .kpi b{font-size:28px}
+  .indiv .kpi .t span.ic{display:none}
+  .card,.kpi,.row{break-inside:avoid}
+  .card{border-color:#ddd}
+}
