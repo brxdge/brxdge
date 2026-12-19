@@ -875,6 +875,7 @@
     const r = rosterId ? D.rosterById.get(rosterId) : null;
     showDrawer(drawerHtml('Add a creator', 'Creates a talent login. You get a password to send them.',
       `<form class="form" id="addCreatorForm" novalidate><div class="ferr" hidden></div>
+        <div class="fl assign"><label for="creatorQ">Find a saved creator</label><input id="creatorQ" type="search" placeholder="Search by name: roster and past brand reports" autocomplete="off"><div class="assign-res" id="creatorRes" hidden></div><p class="note" id="creatorFrom" hidden></p></div>
         ${fl('talent_id', 'Roster profile', `<select id="talent_id" name="talent_id"><option value="">None yet</option>${free.map((x) => `<option value="${esc(x.id)}" ${r && r.id === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`, ' <small>optional</small>')}
         ${fl('name', 'Full name', inp('name', 'text', r ? r.name : '', 'autocomplete="off"'))}
         ${fl('email', 'Email', inp('email', 'email', r ? r.email : '', 'autocomplete="off" autocapitalize="none" spellcheck="false"'))}
@@ -887,7 +888,14 @@
        </form>`,
       `<button class="btn" type="button" data-act="close">Cancel</button><button class="btn dk" type="submit" form="addCreatorForm">Create login</button>`), true);
     const el = $('#addCreatorForm').elements;
+    // search: roster profiles without a login, then people only in past brand reports
+    const names = new Set(free.map((x) => x.name.trim().toLowerCase()));
+    creatorItems = free.map((x) => ({ roster: x, name: x.name, sub: ['Roster', x.niche].filter(Boolean).join(' · ') }))
+      .concat((D.reportCreators || []).filter((x) => !names.has(x.name.trim().toLowerCase())).map((x) => ({
+        rc: x, name: x.name, sub: ['In report: ' + x.from, x.email, x.platforms.join(', ')].filter(Boolean).join(' · '),
+      })));
     el.talent_id.addEventListener('change', () => {
+      if (el.talent_id.value) { $('#addCreatorForm').dataset.rc = ''; const n = $('#creatorFrom'); if (n) n.hidden = true; }
       const x = D.rosterById.get(el.talent_id.value);
       if (!x) return;
       if (!el.name.value.trim()) el.name.value = x.name;
@@ -1011,6 +1019,7 @@
     const a = D.talents.find((t) => String(t.id) === id);
     return { name: a ? a.name : x.name, photo: '', sub: a ? [a.handle, a.platform].filter(Boolean).join(' · ') : 'Login removed', key: a ? 'a' + a.id : '' };
   }
+  let creatorItems = []; // what the Add a creator search can offer
   let assignItems = []; // what the campaign drawer's creator search can offer
   const crRef = (c) => (c.ros ? 'r:' + c.ros.id : 'a:' + c.acc.id);
   // the campaigns a creator is on, by their login or their roster profile
@@ -1959,6 +1968,34 @@
         toast(`${name} taken off the campaign`); await refresh();
       });
     },
+    'creator-pick'(t) {
+      const it = creatorItems[Number(t.dataset.i)];
+      const form = $('#addCreatorForm');
+      if (!it || !form) return;
+      const el = form.elements;
+      const set = (k, v) => { if (v != null) el[k].value = v; };
+      const note = $('#creatorFrom');
+      if (it.roster) {
+        // a roster profile: the existing dropdown logic links it and fills the rest
+        form.dataset.rc = '';
+        el.talent_id.value = it.roster.id;
+        ['name', 'email', 'niche', 'handle'].forEach((k) => { el[k].value = ''; });
+        el.platform.value = '';
+        el.talent_id.dispatchEvent(new Event('change'));
+        note.hidden = true;
+      } else {
+        // only in a past report: fill the form now, make a hidden roster profile when the login is created
+        const r = it.rc, link = (r.profiles || []).find((x) => x.url) || {};
+        form.dataset.rc = r.reportId + '|' + r.creatorId;
+        el.talent_id.value = '';
+        set('name', r.name); set('email', r.email || ''); set('niche', '');
+        el.platform.value = PLATFORMS.includes(link.platform) ? link.platform : (r.platforms[0] ? (PLATFORMS.find((p) => p.toLowerCase() === r.platforms[0].toLowerCase()) || 'Other') : '');
+        set('handle', link.url || '');
+        note.textContent = `Details came from the report “${r.from}”. A roster profile (hidden from the public site) is made with the login.`;
+        note.hidden = false;
+      }
+      $('#creatorRes').hidden = true; $('#creatorQ').value = '';
+    },
     async 'assign-pick'(t) {
       const it = assignItems[Number(t.dataset.i)];
       if (!it) return;
@@ -2240,7 +2277,14 @@
         } else if (form.id === 'addCreatorForm') {
           if (!val('name')) throw Object.assign(new Error('Add their name.'), { field: 'name' });
           if (!val('email')) throw Object.assign(new Error('Add their email.'), { field: 'email' });
-          const body = { talent_id: val('talent_id') || null, name: val('name'), email: val('email'), platform: val('platform'), handle: val('handle'), niche: val('niche'), status: form.querySelector('input[name=status]:checked').value };
+          let talentId = val('talent_id') || null;
+          if (!talentId && form.dataset.rc) {
+            // picked from a past report: make (or find) their hidden roster profile first
+            const [reportId, creatorId] = form.dataset.rc.split('|');
+            const made = await api('/api/staff/roster-from-report', { method: 'POST', body: { reportId, creatorId } });
+            talentId = made.id;
+          }
+          const body = { talent_id: talentId, name: val('name'), email: val('email'), platform: val('platform'), handle: val('handle'), niche: val('niche'), status: form.querySelector('input[name=status]:checked').value };
           const r = await api('/api/admin/talent-accounts', { method: 'POST', body });
           await refresh();
           passwordView('talent', body.name, body.email.toLowerCase(), r.password, 'Creator added');
@@ -2320,6 +2364,20 @@
   window.addEventListener('hashchange', () => {
     const h = location.hash.slice(1);
     if (D && PAGES.includes(h) && h !== ui.page) go(h);
+  });
+
+  // Add a creator: search saved people (name matches first, up to 8)
+  document.addEventListener('input', (e) => {
+    if (e.target.id !== 'creatorQ') return;
+    const q = e.target.value.trim().toLowerCase();
+    const box = $('#creatorRes');
+    if (!q) { box.hidden = true; box.innerHTML = ''; return; }
+    const score = (x) => { const n = x.name.toLowerCase(); return n.startsWith(q) ? 0 : n.split(/\s+/).some((w) => w.startsWith(q)) ? 1 : n.includes(q) ? 2 : x.sub.toLowerCase().includes(q) ? 3 : -1; };
+    const hits = creatorItems.map((x, i) => ({ x, i, s: score(x) })).filter((h) => h.s >= 0).sort((a, b) => a.s - b.s || a.x.name.localeCompare(b.x.name)).slice(0, 8);
+    box.innerHTML = hits.length
+      ? hits.map((h) => `<button type="button" class="ares" data-act="creator-pick" data-i="${h.i}">${av(h.x.name, h.x.roster ? h.x.roster.photo : h.x.rc.photo, 's')}<span><b>${esc(h.x.name)}</b><small>${esc(h.x.sub)}</small></span><em>Use</em></button>`).join('')
+      : '<p class="muted" style="font-size:14px;padding:8px 4px">No saved creator matches. Fill in their details below.</p>';
+    box.hidden = false;
   });
 
   // campaign drawer: search who to add (up to 8 matches, name matches first)

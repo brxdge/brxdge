@@ -827,6 +827,7 @@ app.get('/api/staff/report-creators', requireAuth, (req, res) => {
       reportId: report.id, creatorId: c.id, name: String(c.name).trim(), email: String(c.email || '').trim(),
       photo: typeof c.photo === 'string' ? c.photo : '', city: String(c.city || ''), province: String(c.province || ''),
       platforms: profiles.map((x) => String(x.platform || '')).filter(Boolean), from: report.title || report.brandName || 'Untitled report',
+      profiles: profiles.slice(0, 12).map((x) => ({ platform: String(x.platform || '').slice(0, 40), url: String(x.url || '').slice(0, 500), followers: String(x.followers || '').slice(0, 40) })),
     });
   });
   res.json(out);
