@@ -1357,10 +1357,55 @@ function renderDeliverablesBlock(c, ci){
 function renderTalentSearch(ci){
   return `
     <div class="talent-search" data-creator="${ci}">
-      <label class="talent-search-label">Find on the roster</label>
-      <input type="search" class="talent-search-input" data-creator="${ci}" placeholder="Search by name, niche or city, then fill in everything automatically" autocomplete="off" aria-label="Search the talent roster">
+      <label class="talent-search-label">Find a saved creator</label>
+      <input type="search" class="talent-search-input" data-creator="${ci}" placeholder="Search by name: roster and creators from past reports" autocomplete="off" aria-label="Search saved creators">
       <div class="talent-search-pop" hidden></div>
     </div>`;
+}
+// One searchable list of everyone we already hold details for:
+//  - the talent roster, and
+//  - every creator/page saved in an existing brand report (so the people
+//    already entered for past campaigns don't have to be typed again).
+// Same person in both (matched by email, else by name) shows once: the
+// roster record wins, and picks up rates/deliverables from the report copy
+// if the roster has none. The report being edited is left out.
+const normName = (v) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+function creatorDirectory(){
+  const out = [];
+  const byKey = new Map();
+  const keys = (e) => [e.email ? 'e:' + e.email.toLowerCase() : '', e.name ? 'n:' + normName(e.name) : ''].filter(Boolean);
+  const add = (e) => { out.push(e); keys(e).forEach(k => { if(!byKey.has(k)) byKey.set(k, e); }); };
+  rosterData.forEach(t => {
+    const loc = parseCanadianLocation(t.location);
+    add({
+      id: 'roster:' + t.id, source: 'roster', from: 'Roster', name: t.name || '', email: (t.email || '').trim(), photo: t.photo || '',
+      niche: t.niche || '', bio: t.bio || '', locationText: t.location || '', city: loc.city, province: loc.province,
+      profiles: (t.socials || []).filter(x => x.url || x.followers).map(x => ({ platform: x.platform || 'Other', url: x.url || '', followers: x.followers || '' })),
+      rates: [], deliverables: [], _t: t,
+    });
+  });
+  const editingId = reportDraft && reportDraft.id;
+  // newest report first, so the most recent version of a person is the one kept
+  [...reportsData].filter(r => r.id !== editingId)
+    .sort((a, b) => String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')))
+    .forEach(r => (r.creators || []).forEach(c => {
+      if(!c || !String(c.name || '').trim()) return;
+      const e = {
+        id: 'report:' + r.id + ':' + (c.id || normName(c.name)), source: 'report', from: 'In report: ' + (r.title || r.brandName || 'Untitled'),
+        name: String(c.name).trim(), email: (c.email || '').trim(), photo: c.photo || '', niche: '', bio: '',
+        locationText: [c.city, c.province].filter(Boolean).join(', '), city: c.city || '', province: c.province || '',
+        profiles: (c.profiles || []).filter(x => x.url || x.followers).map(x => ({ platform: x.platform || 'Other', url: x.url || '', followers: x.followers || '' })),
+        rates: (c.rates || []).filter(x => (x.deliverable && x.deliverable.trim()) || (x.price && x.price.trim())).map(x => ({ deliverable: x.deliverable || '', price: x.price || '' })),
+        deliverables: (c.deliverables || []).map(x => ({ type: x.type, count: x.count })), type: c.type,
+      };
+      const hit = keys(e).map(k => byKey.get(k)).find(Boolean);
+      if(hit){
+        if(hit.source === 'roster' && !hit.rates.length && e.rates.length){ hit.rates = e.rates; hit.deliverables = e.deliverables; hit.rateFrom = r.title || r.brandName; }
+        return;
+      }
+      add(e);
+    }));
+  return out;
 }
 function talentMatches(q){
   q = String(q || '').trim().toLowerCase();
@@ -1370,32 +1415,35 @@ function talentMatches(q){
     if(n.startsWith(q)) return 0;
     if(n.split(/\s+/).some(w => w.startsWith(q))) return 1;
     if(n.includes(q)) return 2;
-    if([t.niche, t.location, t.email].some(v => String(v || '').toLowerCase().includes(q))) return 3;
+    if([t.niche, t.locationText, t.email].some(v => String(v || '').toLowerCase().includes(q))) return 3;
     return -1;
   };
-  return rosterData.map(t => ({ t, s: score(t) })).filter(x => x.s >= 0)
-    .sort((a, b) => a.s - b.s || String(a.t.name).localeCompare(String(b.t.name))).slice(0, 6).map(x => x.t);
+  return creatorDirectory().map(t => ({ t, s: score(t) })).filter(x => x.s >= 0)
+    .sort((a, b) => a.s - b.s || (a.t.source === b.t.source ? 0 : a.t.source === 'roster' ? -1 : 1) || String(a.t.name).localeCompare(String(b.t.name)))
+    .slice(0, 8).map(x => x.t);
 }
+function talentReach(t){ return totalReach(t.profiles); }
 function talentRowHtml(t, active){
-  const reach = totalReach(t.socials);
-  const sub = [t.niche, t.location].filter(Boolean).join(' · ');
+  const reach = talentReach(t);
+  const sub = [t.niche, t.locationText].filter(Boolean).join(' · ');
   return `<button type="button" class="talent-hit ${active ? 'active' : ''}" data-talent="${escapeHtml(t.id)}">
     <img src="${escapeHtml(photoOrFallback(t))}" alt="">
-    <span class="talent-hit-text"><b>${escapeHtml(t.name)}</b><small>${escapeHtml(sub || 'No details yet')}</small></span>
+    <span class="talent-hit-text"><b>${escapeHtml(t.name)}</b><small>${escapeHtml(sub || t.from)}</small></span>
     ${reach ? `<span class="talent-hit-reach">${formatReach(reach)}</span>` : ''}
   </button>`;
 }
 function talentPreviewHtml(t){
-  const reach = totalReach(t.socials);
-  const loc = parseCanadianLocation(t.location);
-  const socials = (t.socials || []).filter(x => x.url || x.followers);
+  const reach = talentReach(t);
+  const socials = t.profiles;
+  const bit = (txt) => `<li>${txt}</li>`;
   return `
     <div class="talent-preview-head">
       <img src="${escapeHtml(photoOrFallback(t))}" alt="">
       <div>
         <b>${escapeHtml(t.name)}</b>
-        <small>${escapeHtml([t.niche, t.location].filter(Boolean).join(' · ') || 'No niche or location on file')}</small>
+        <small>${escapeHtml([t.niche, t.locationText].filter(Boolean).join(' · ') || 'No niche or location on file')}</small>
         ${reach ? `<small>Combined reach ${formatReach(reach)}</small>` : ''}
+        <small class="talent-source">${escapeHtml(t.from)}</small>
       </div>
     </div>
     ${t.bio ? `<p class="talent-preview-bio">${escapeHtml(t.bio)}</p>` : ''}
@@ -1403,10 +1451,12 @@ function talentPreviewHtml(t){
       ${socials.length ? socials.map(x => `<span class="talent-chip">${escapeHtml(x.platform || 'Link')}${x.followers ? ` <b>${escapeHtml(x.followers)}</b>` : ''}</span>`).join('') : '<span class="talent-preview-none">No social links on file</span>'}
     </div>
     <ul class="talent-preview-fill">
-      <li>Name and photo</li>
-      <li>${t.email ? 'Email (matches their live analytics)' : '<em>No email on file: add it by hand for Live Performance</em>'}</li>
-      <li>${loc.province ? `Location: ${escapeHtml([loc.city, loc.province].filter(Boolean).join(', '))}` : (t.location ? `<em>"${escapeHtml(t.location)}" isn't a Canadian province: set city and province by hand</em>` : '<em>No location on file</em>')}</li>
-      <li>${socials.length} profile link${socials.length === 1 ? '' : 's'} with follower counts</li>
+      ${bit('Name and photo')}
+      ${bit(t.email ? 'Email (matches their live analytics)' : '<em>No email on file: add it by hand for Live Performance</em>')}
+      ${bit(t.province ? `Location: ${escapeHtml([t.city, t.province].filter(Boolean).join(', '))}` : t.city ? `City: ${escapeHtml(t.city)} <em>(no province on file)</em>` : (t.locationText ? `<em>"${escapeHtml(t.locationText)}" isn't a Canadian province: set city and province by hand</em>` : '<em>No location on file</em>'))}
+      ${bit(`${socials.length} profile link${socials.length === 1 ? '' : 's'} with follower counts`)}
+      ${t.rates.length ? bit(`${t.rates.length} rate${t.rates.length === 1 ? '' : 's'}${t.rateFrom ? ` (from "${escapeHtml(t.rateFrom)}")` : ''}`) : ''}
+      ${t.deliverables.length ? bit(`${t.deliverables.length} deliverable type${t.deliverables.length === 1 ? '' : 's'}`) : ''}
     </ul>
     <div class="talent-preview-actions">
       <button type="button" class="btn btn-primary btn-sm" data-use-talent="${escapeHtml(t.id)}" style="width:auto;">Fill in report</button>
@@ -1416,17 +1466,17 @@ function applyTalentToCreator(ci, t){
   const c = reportDraft.creators[ci];
   if(!c || !t) return;
   c.name = t.name || c.name;
-  // Straight from the roster record so the two never drift apart by a typo:
+  // Straight from the saved record so the two never drift apart by a typo:
   // this IS the match the Live Performance panel relies on server-side.
   c.email = t.email || c.email;
-  c.photo = photoOrFallback(t) || c.photo;
-  c.profiles = (t.socials || []).filter(x => x.url || x.followers).map(x => ({ platform: x.platform || 'Other', url: x.url || '', followers: x.followers || '' }));
-  // "Toronto, ON" fills city and province; anything else ("Remote",
-  // "Philippines") leaves them for manual entry. Picking a new person
-  // replaces the old person's location rather than keeping it.
-  const loc = parseCanadianLocation(t.location);
-  c.province = loc.province;
-  c.city = loc.city;
+  c.photo = (t.source === 'roster' ? photoOrFallback(t) : t.photo) || c.photo;
+  c.profiles = t.profiles.map(x => ({ ...x }));
+  // Picking a new person replaces the old person's location.
+  c.province = t.province || '';
+  c.city = t.city || '';
+  // Rates and deliverables only come from past reports; never wipe ones typed in already.
+  if(t.rates.length) c.rates = t.rates.map(x => ({ ...x }));
+  if(t.deliverables.length) c.deliverables = t.deliverables.map(x => ({ ...x }));
 }
 function wireTalentSearch(wrap){
   wrap.querySelectorAll('.talent-search').forEach(box => {
@@ -1437,7 +1487,7 @@ function wireTalentSearch(wrap){
     const close = () => { pop.hidden = true; };
     const paint = () => {
       if(!hits.length){
-        pop.innerHTML = `<div class="talent-empty">${input.value.trim() ? 'No one on the roster matches that. You can still type their details in below.' : ''}</div>`;
+        pop.innerHTML = `<div class="talent-empty">${input.value.trim() ? 'No saved creator matches that. You can still type their details in below.' : ''}</div>`;
         pop.hidden = !input.value.trim();
         return;
       }
@@ -1466,7 +1516,7 @@ function wireTalentSearch(wrap){
     pop.addEventListener('click', (e) => {
       const use = e.target.closest('[data-use-talent]');
       if(use){
-        applyTalentToCreator(ci, rosterData.find(t => t.id === use.dataset.useTalent));
+        applyTalentToCreator(ci, hits.find(t => t.id === use.dataset.useTalent) || creatorDirectory().find(t => t.id === use.dataset.useTalent));
         renderCreatorsEditor();
         return;
       }
