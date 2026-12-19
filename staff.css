@@ -378,6 +378,16 @@ td .acts{display:flex;gap:8px;justify-content:flex-end}
 .rm{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;color:#999;flex:none}
 .rm:hover{background:var(--tint-r);color:var(--r)}
 .assign{margin-top:14px}
+.assign input[type=search]{width:100%;min-height:44px;border:1px solid var(--bd);border-radius:12px;padding:0 14px;background:var(--card);font-size:16px}
+.assign-res{margin-top:8px;border:1px solid var(--line);border-radius:14px;background:var(--card);max-height:320px;overflow-y:auto;padding:4px}
+.assign-res[hidden]{display:none}
+.ares{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:6px 10px;border-radius:10px;text-align:left}
+.ares:hover{background:var(--soft)}
+.ares>span{flex:1;min-width:0}
+.ares b{display:block;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ares small{display:block;font-size:13px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ares em{font-style:normal;font-size:14px;font-weight:600;color:var(--b)}
+.assign .lnk{margin-top:8px}
 .sum{background:var(--soft);border-radius:14px;padding:16px 18px;display:grid;gap:10px;font-size:15px}
 .sum .note{margin:2px 0 0}
 .warnline{color:var(--a);font-weight:600}

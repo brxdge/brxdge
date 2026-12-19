@@ -121,9 +121,11 @@
   const TITLES = { overview: 'Overview', creators: 'Creators and pages', brands: 'Brands', campaigns: 'Campaigns', content: 'Content submissions', reviews: 'Internal reviews', approvals: 'Client approvals', reports: 'Reports', inbox: 'Inbox', team: 'Team', search: 'Search' };
 
   async function load() {
-    const [w, campaigns] = await Promise.all([api('/api/staff/workspace'), api('/api/staff/campaigns')]);
+    const [w, campaigns, repCreators] = await Promise.all([api('/api/staff/workspace'), api('/api/staff/campaigns'), api('/api/staff/report-creators').catch(() => [])]);
     D = w;
     D.campaigns = campaigns;
+    // people who only exist inside past brand reports (not on the roster yet)
+    D.reportCreators = Array.isArray(repCreators) ? repCreators : [];
     const rosterById = new Map(D.roster.map((r) => [r.id, r]));
     D.rosterById = rosterById;
     D.linked = new Map();
@@ -1009,6 +1011,7 @@
     const a = D.talents.find((t) => String(t.id) === id);
     return { name: a ? a.name : x.name, photo: '', sub: a ? [a.handle, a.platform].filter(Boolean).join(' · ') : 'Login removed', key: a ? 'a' + a.id : '' };
   }
+  let assignItems = []; // what the campaign drawer's creator search can offer
   const crRef = (c) => (c.ros ? 'r:' + c.ros.id : 'a:' + c.acc.id);
   // the campaigns a creator is on, by their login or their roster profile
   function creatorCamps(c) {
@@ -1074,6 +1077,13 @@
     const rep = c.reportId ? D.reports.find((r) => r.id === c.reportId) : null;
     const on = new Set(c.creators.map((x) => x.ref));
     const pool = D.creators.filter((x) => cStatus(x) !== 'declined').map((x) => ({ ref: crRef(x), name: cName(x) })).filter((p) => !on.has(p.ref)).sort((a, b) => a.name.localeCompare(b.name));
+    // everyone who can be added: logins and roster profiles, then people who are
+    // only in past brand reports (picking one makes a hidden roster profile)
+    const poolNames = new Set(pool.map((p) => p.name.trim().toLowerCase()));
+    assignItems = pool.map((p) => ({ ref: p.ref, name: p.name, sub: p.ref.startsWith('r:') ? 'Roster' : 'Login' }))
+      .concat((D.reportCreators || []).filter((r) => !poolNames.has(r.name.trim().toLowerCase())).map((r) => ({
+        rc: r, name: r.name, sub: ['In report: ' + r.from, [r.city, r.province].filter(Boolean).join(', '), r.platforms.join(', ')].filter(Boolean).join(' · '),
+      })));
     const crs = c.creators.map((x) => {
       const i = crInfo(x);
       const stp = (k, label) => `<span class="stp"><small>${label}</small><span><button type="button" data-act="camp-count" data-id="${c.id}" data-ref="${esc(x.ref)}" data-k="${k}" data-d="-1" aria-label="${label}: one less for ${esc(i.name)}" ${x[k] ? '' : 'disabled'}>−</button><b>${x[k] || 0}</b><button type="button" data-act="camp-count" data-id="${c.id}" data-ref="${esc(x.ref)}" data-k="${k}" data-d="1" aria-label="${label}: one more for ${esc(i.name)}">+</button></span></span>`;
@@ -1140,7 +1150,7 @@
        <div class="dsec"><h4>Creators <span class="cnt">${c.creators.length}</span></h4>
         ${c.openToAll ? `<div class="openrow">${ico('cr')}<span><b>Open to all creators</b><small>${c.status === 'draft' ? 'Approved creators see it and can join once it’s out of Draft.' : c.status === 'completed' ? 'It’s finished, so no one new can join.' : 'Every approved creator sees it in their account and can join.'}</small></span><button class="btn sm" type="button" data-act="camp-openall" data-id="${c.id}" data-v="0">Make invite-only</button></div>` : ''}
         ${crs ? `<div class="crs">${crs}</div>` : `<p class="muted" style="font-size:14px">${c.openToAll ? 'No one has joined yet.' : 'No one is on this campaign yet.'}</p>`}
-        ${pool.length || !c.openToAll ? `<div class="fl assign"><label for="assignSel">Add a creator</label><select id="assignSel" data-id="${c.id}"><option value="">Choose a creator</option>${c.openToAll ? '' : '<option value="open">Open to all creators</option>'}${pool.length ? `<optgroup label="Creators">${pool.map((p) => `<option value="${esc(p.ref)}">${esc(p.name)}</option>`).join('')}</optgroup>` : ''}</select></div>` : ''}
+        ${assignItems.length || !c.openToAll ? `<div class="fl assign"><label for="assignQ">Add a creator</label><input id="assignQ" type="search" data-id="${c.id}" placeholder="Search by name: roster, logins and past brand reports" autocomplete="off"><div class="assign-res" id="assignRes" hidden></div>${c.openToAll ? '' : `<button class="lnk" type="button" data-act="camp-openall" data-id="${c.id}" data-v="1">Or open it to all creators ${ico('ar')}</button>`}</div>` : ''}
        </div>
        ${subsSec}
        <div class="dsec"><h4>Brand report</h4>${rep
@@ -1949,6 +1959,21 @@
         toast(`${name} taken off the campaign`); await refresh();
       });
     },
+    async 'assign-pick'(t) {
+      const it = assignItems[Number(t.dataset.i)];
+      if (!it) return;
+      await busy(t, async () => {
+        let ref = it.ref, made = false;
+        if (it.rc) {
+          // only in a past report: make their (hidden) roster profile first
+          const r = await api('/api/staff/roster-from-report', { method: 'POST', body: { reportId: it.rc.reportId, creatorId: it.rc.creatorId } });
+          ref = r.ref; made = r.created;
+        }
+        await api(`/api/staff/campaigns/${t.dataset.id}/creators`, { method: 'POST', body: { refs: [ref] } });
+        toast(made ? `${it.name} added. Their details came from the report, and they're hidden from the public site.` : `${it.name} added to the campaign`);
+        await refresh();
+      });
+    },
     async 'camp-openall'(t) {
       const on = t.dataset.v === '1';
       await busy(t, async () => {
@@ -2295,6 +2320,20 @@
   window.addEventListener('hashchange', () => {
     const h = location.hash.slice(1);
     if (D && PAGES.includes(h) && h !== ui.page) go(h);
+  });
+
+  // campaign drawer: search who to add (up to 8 matches, name matches first)
+  document.addEventListener('input', (e) => {
+    if (e.target.id !== 'assignQ') return;
+    const q = e.target.value.trim().toLowerCase();
+    const box = $('#assignRes');
+    if (!q) { box.hidden = true; box.innerHTML = ''; return; }
+    const score = (x) => { const n = x.name.toLowerCase(); return n.startsWith(q) ? 0 : n.split(/\s+/).some((w) => w.startsWith(q)) ? 1 : n.includes(q) ? 2 : x.sub.toLowerCase().includes(q) ? 3 : -1; };
+    const hits = assignItems.map((x, i) => ({ x, i, s: score(x) })).filter((h) => h.s >= 0).sort((a, b) => a.s - b.s || a.x.name.localeCompare(b.x.name)).slice(0, 8);
+    box.innerHTML = hits.length
+      ? hits.map((h) => `<button type="button" class="ares" data-act="assign-pick" data-id="${esc(e.target.dataset.id)}" data-i="${h.i}">${av(h.x.name, h.x.rc ? h.x.rc.photo : '', 's')}<span><b>${esc(h.x.name)}</b><small>${esc(h.x.sub)}</small></span><em>Add</em></button>`).join('')
+      : '<p class="muted" style="font-size:14px;padding:8px 4px">No one matches that. Add a new creator login or roster profile first.</p>';
+    box.hidden = false;
   });
 
   let qTimer, cqTimer;
