@@ -179,13 +179,18 @@ function renderModalSnapshot(t){
     </div>
   `).join('');
 }
+// "Toronto, Ontario" when both are filled in, otherwise whichever one is.
+function placeLabel(c){
+  return [c.city, c.province].map(v => String(v || '').trim()).filter(Boolean).join(', ');
+}
 // Modal version of creatorMetaLine() — just province now; see the comment
 // on creatorMetaLine() above for why followers moved to per-profile badges
 // instead of one combined chip here (the modal's own profile list below
 // shows each platform's count right next to it).
 function renderModalMeta(c){
   const chips = [];
-  if(c.province) chips.push(escapeHtml(c.province));
+  const place = placeLabel(c);
+  if(place) chips.push(escapeHtml(place));
   if(!chips.length) return '';
   return `<div class="creator-modal-meta-chips">${chips.map(ch => `<span class="creator-modal-snap-chip">${ch}</span>`).join('')}</div>`;
 }
@@ -474,7 +479,8 @@ function creatorMetaLine(c){
   // badge below instead of one combined number here — a creator can be at
   // 4.9M on Instagram and 91K on YouTube at once, and a single line here
   // couldn't represent both. This line is just province now.
-  if(c.province) parts.push(escapeHtml(c.province));
+  const place = placeLabel(c);
+  if(place) parts.push(escapeHtml(place));
   return parts.join(' &middot; ');
 }
 

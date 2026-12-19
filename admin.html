@@ -8,6 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<script src="/theme.js?v=1"></script>
 <style>
 :root{
   --bg: #F4F5F7;
@@ -510,6 +511,36 @@ a{ color:inherit; }
   .data-table td, .data-table th{ padding:10px 10px; }
   .truncate{ max-width:160px; }
 }
+
+/* ---------- DAY / NIGHT THEME ---------- */
+/* the icon shows the theme the button switches TO */
+#themeToggleBtn .ti-sun{ display:none; }
+html.dark-mode #themeToggleBtn .ti-moon{ display:none; }
+html.dark-mode #themeToggleBtn .ti-sun{ display:block; }
+html.dark-mode{
+  color-scheme:dark;
+  --bg:#0E0F12; --panel:#181A1F; --border:#2A2D35; --text:#ECEDF0; --muted:#9AA0AC;
+  --sidebar:#0A0B0D; --sidebar-text:#B4B8C2; --accent:#8B83FF; --accent-2:#A78BFA;
+  --bg-soft:#1E2026;
+  --shadow:0 2px 10px rgba(0,0,0,0.35), 0 1px 2px rgba(0,0,0,0.3);
+}
+html.dark-mode .field input, html.dark-mode .field textarea, html.dark-mode .field select,
+html.dark-mode .tw-field input, html.dark-mode .tw-field textarea, html.dark-mode .tw-field select{ background:var(--bg); color:var(--text); }
+html.dark-mode .btn-primary, html.dark-mode .tw-btn-primary{ color:#0E0F12; }
+html.dark-mode .btn-ghost:hover, html.dark-mode .tw-btn-ghost:hover, html.dark-mode .report-thumb-upload-label:hover{ background:#2F333C; }
+html.dark-mode .btn-danger, html.dark-mode .tw-row-remove, html.dark-mode .tw-x{ background:#3A1C1F; color:#FCA5A5; }
+html.dark-mode .btn-danger:hover{ background:#4A2226; }
+html.dark-mode .modal, html.dark-mode .report-post-box, html.dark-mode .report-type-btn.active,
+html.dark-mode .tw-add-row, html.dark-mode .tw-fetch-btn, html.dark-mode .fetch-btn{ background:var(--panel); }
+html.dark-mode .tw-add-row:hover, html.dark-mode .tw-fetch-btn:hover, html.dark-mode .fetch-btn:hover,
+html.dark-mode .tw-chip-static, html.dark-mode .tag-pill{ background:#252842; }
+html.dark-mode .tw-chip, html.dark-mode .tw-chip-static.tw-removable, html.dark-mode .status-badge--draft{ background:#262930; }
+html.dark-mode .status-badge--published, html.dark-mode .tw-progress-step.tw-done .tw-progress-dot{ background:#12301F; color:#86EFAC; }
+html.dark-mode .tw-photo-preview, html.dark-mode .table-avatar, html.dark-mode .table-logo, html.dark-mode .talent-card img,
+html.dark-mode .tw-post-thumb img, html.dark-mode .tw-gallery-thumb, html.dark-mode .post-thumb img, html.dark-mode .gallery-thumb img{ background:#262930; }
+html.dark-mode .clickable-row:hover td{ background:#1E2026; }
+html.dark-mode .toast{ background:#ECEDF0; color:#14161A; }
+html.dark-mode img{ color-scheme:light; }
 </style>
 </head>
 <body>
@@ -574,6 +605,10 @@ a{ color:inherit; }
     </nav>
     <div class="sidebar-foot">
       <div class="whoami">Signed in as<br><b id="whoamiName">—</b></div>
+      <button class="nav-item" id="themeToggleBtn" type="button" data-theme-toggle aria-pressed="false">
+        <svg class="ti-sun" width="17" height="17" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="4.3" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.5v2.6M12 18.9v2.6M4.2 4.2l1.9 1.9M17.9 17.9l1.9 1.9M2.5 12h2.6M18.9 12h2.6M4.2 19.8l1.9-1.9M17.9 6.1l1.9-1.9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><svg class="ti-moon" width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+        <span data-theme-label>Night theme</span>
+      </button>
       <button class="nav-item" id="signOutBtn">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M16 17l5-5-5-5M21 12H9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
         Sign Out
@@ -629,6 +664,6 @@ a{ color:inherit; }
      changes, same convention already used for these on index.html/
      talent.html. -->
 <script src="talent-wizard.js?v=4"></script>
-<script src="admin.js?v=21"></script>
+<script src="admin.js?v=22"></script>
 </body>
 </html>

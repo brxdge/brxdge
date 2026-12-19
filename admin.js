@@ -999,6 +999,19 @@ const CANADIAN_PROVINCES = [
   'Yukon','National / Multiple',
 ];
 
+// "Toronto, Ontario" / "Toronto, ON" / "Ontario" -> { city, province }.
+// Anything that doesn't end in a Canadian province or territory comes back
+// empty so callers can leave the fields for manual entry.
+const PROVINCE_CODES = { AB:'Alberta', BC:'British Columbia', MB:'Manitoba', NB:'New Brunswick', NL:'Newfoundland and Labrador', NT:'Northwest Territories', NS:'Nova Scotia', NU:'Nunavut', ON:'Ontario', PE:'Prince Edward Island', PEI:'Prince Edward Island', QC:'Quebec', SK:'Saskatchewan', YT:'Yukon' };
+function parseCanadianLocation(raw){
+  const parts = String(raw || '').split(',').map(x => x.trim()).filter(Boolean);
+  if(!parts.length) return { city:'', province:'' };
+  const last = parts[parts.length - 1];
+  const prov = CANADIAN_PROVINCES.find(p => p.toLowerCase() === last.toLowerCase()) || PROVINCE_CODES[last.toUpperCase()] || '';
+  if(!prov) return { city:'', province:'' };
+  return { city: parts.length > 1 ? parts[0] : '', province: prov };
+}
+
 // The working copy of whichever report is currently open in the modal —
 // edited in place by the creators editor below, then read back out (and
 // discarded on Cancel) when the form is submitted.
@@ -1199,14 +1212,14 @@ function openReportModal(index){
   // has to be deleted or recreated, a hidden field's value is just
   // sitting there unused until you switch back.
   document.getElementById('addReportCreatorBtn').addEventListener('click', () => {
-    reportDraft.creators.push({ id: 'local_' + Math.random().toString(36).slice(2, 9), type: 'creator', name: '', email: '', photo: '', followers: '', province: '', rates: [], profiles: [], posts: [] });
+    reportDraft.creators.push({ id: 'local_' + Math.random().toString(36).slice(2, 9), type: 'creator', name: '', email: '', photo: '', followers: '', province: '', city: '', rates: [], profiles: [], posts: [] });
     // If the list is currently filtered down to just Pages, a brand-new
     // Creator would land out of view the moment it's added — switch back
     // to "All" so it's visible right away instead of seeming to vanish.
     setReportCreatorsFilter(reportCreatorsFilter === 'page' ? 'all' : reportCreatorsFilter);
   });
   document.getElementById('addReportPageBtn').addEventListener('click', () => {
-    reportDraft.creators.push({ id: 'local_' + Math.random().toString(36).slice(2, 9), type: 'page', name: '', email: '', photo: '', followers: '', province: '', rates: [], profiles: [], posts: [] });
+    reportDraft.creators.push({ id: 'local_' + Math.random().toString(36).slice(2, 9), type: 'page', name: '', email: '', photo: '', followers: '', province: '', city: '', rates: [], profiles: [], posts: [] });
     setReportCreatorsFilter(reportCreatorsFilter === 'creator' ? 'all' : reportCreatorsFilter);
   });
   document.getElementById('reportFilterTabs').addEventListener('click', (e) => {
@@ -1244,6 +1257,7 @@ function openReportModal(index){
             photo: c.photo || '',
             followers: (c.followers || '').trim(),
             province: c.province || '',
+            city: (c.city || '').trim(),
             rates: (c.rates || []).filter(r => (r.deliverable && r.deliverable.trim()) || (r.price && r.price.trim())),
             deliverables: (c.deliverables || [])
               .map(d => ({ type: String(d.type || '').trim(), count: Math.floor(Number(d.count)) }))
@@ -1345,6 +1359,10 @@ function renderPageFields(c, ci){
         ${CANADIAN_PROVINCES.map(p => `<option value="${p}" ${c.province===p?'selected':''}>${p}</option>`).join('')}
       </select>
     </div>
+    <div class="field">
+      <label>City <span style="font-weight:400; color:var(--muted);">(optional)</span></label>
+      <input type="text" class="report-creator-city" data-creator="${ci}" value="${escapeHtml(c.city || '')}" placeholder="e.g. Toronto" maxlength="80">
+    </div>
     <div class="report-links-block">
       <label>Rates <span style="font-weight:400; color:var(--muted);">(what this page charges per deliverable — shown right on the report, so brands don't have to ask)</span></label>
       ${(c.rates||[]).map((r, ri) => `
@@ -1386,6 +1404,10 @@ function renderCreatorFields(c, ci){
         <option value="">Not specified</option>
         ${CANADIAN_PROVINCES.map(p => `<option value="${p}" ${c.province===p?'selected':''}>${p}</option>`).join('')}
       </select>
+    </div>
+    <div class="field">
+      <label>City <span style="font-weight:400; color:var(--muted);">(optional)</span></label>
+      <input type="text" class="report-creator-city" data-creator="${ci}" value="${escapeHtml(c.city || '')}" placeholder="e.g. Toronto" maxlength="80">
     </div>
     <div class="report-links-block">
       <label>Rates <span style="font-weight:400; color:var(--muted);">(optional — what this creator charges per deliverable, shown right on the report)</span></label>
@@ -1529,12 +1551,14 @@ function wireCreatorsEditorEvents(){
       c.email = talent.email || c.email;
       c.photo = photoOrFallback(talent) || c.photo;
       c.profiles = (talent.socials || []).filter(s => s.url).map(s => ({ platform: s.platform || 'Other', url: s.url }));
-      // Same auto-fill idea for province: only applied when the roster's
-      // free-text `location` happens to exactly match one of our dropdown
-      // options, so a talent whose location is something unrelated (a
-      // city, "Remote", etc.) just leaves this for manual entry instead of
-      // filling in something wrong.
-      if(!c.province && CANADIAN_PROVINCES.includes(talent.location)) c.province = talent.location;
+      // Same auto-fill idea for location: the roster's free-text `location`
+      // is split into city + province when it looks like "Toronto, Ontario"
+      // (or "Toronto, ON"), and a bare province name still fills province.
+      // Anything unrelated ("Remote", "Philippines") is left for manual
+      // entry rather than filling in something wrong.
+      const loc = parseCanadianLocation(talent.location);
+      if(!c.province && loc.province) c.province = loc.province;
+      if(!c.city && loc.city) c.city = loc.city;
       renderCreatorsEditor();
     });
   });
@@ -1543,6 +1567,9 @@ function wireCreatorsEditorEvents(){
   });
   wrap.querySelectorAll('.report-creator-province').forEach(sel => {
     sel.addEventListener('change', (e) => { reportDraft.creators[Number(e.target.dataset.creator)].province = e.target.value; });
+  });
+  wrap.querySelectorAll('.report-creator-city').forEach(inp => {
+    inp.addEventListener('input', (e) => { reportDraft.creators[Number(e.target.dataset.creator)].city = e.target.value; });
   });
   wrap.querySelectorAll('.report-creator-email').forEach(inp => {
     inp.addEventListener('input', (e) => { reportDraft.creators[Number(e.target.dataset.creator)].email = e.target.value; });

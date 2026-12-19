@@ -756,9 +756,17 @@ app.post('/api/campaign-reports/add', requireAuth, (req, res) => {
   }
   const rosterById = new Map(getFullRoster().map((t) => [String(t.id), t]));
   const creatorIds = [...new Set((Array.isArray(b.creatorIds) ? b.creatorIds : []).map(String))];
+  // roster `location` is free text: "Toronto, Ontario" / "Toronto, ON" / "Ontario"
+  const PROVINCE_CODES = { AB: 'Alberta', BC: 'British Columbia', MB: 'Manitoba', NB: 'New Brunswick', NL: 'Newfoundland and Labrador', NT: 'Northwest Territories', NS: 'Nova Scotia', NU: 'Nunavut', ON: 'Ontario', PE: 'Prince Edward Island', PEI: 'Prince Edward Island', QC: 'Quebec', SK: 'Saskatchewan', YT: 'Yukon' };
+  const parseLocation = (raw) => {
+    const parts = String(raw || '').split(',').map((x) => x.trim()).filter(Boolean);
+    const last = parts[parts.length - 1] || '';
+    const province = REPORT_PROVINCES.find((p) => p.toLowerCase() === last.toLowerCase()) || PROVINCE_CODES[last.toUpperCase()] || '';
+    return province ? { city: parts.length > 1 ? parts[0].slice(0, 80) : '', province } : { city: '', province: '' };
+  };
   const creators = creatorIds.map((id) => rosterById.get(id)).filter(Boolean).map((t) => ({
     id: newId('creator'), type: 'creator', name: t.name || '', email: t.email || '', photo: t.photo || '',
-    followers: '', province: REPORT_PROVINCES.includes(t.location) ? t.location : '', rates: [], deliverables: [],
+    followers: '', province: parseLocation(t.location).province, city: parseLocation(t.location).city, rates: [], deliverables: [],
     profiles: (t.socials || []).filter((s) => s.url).map((s) => ({ platform: s.platform || 'Other', url: s.url })),
     posts: [],
   }));
