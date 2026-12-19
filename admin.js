@@ -1349,8 +1349,145 @@ function renderDeliverablesBlock(c, ci){
   `;
 }
 
+// ---- Roster search for the report editor ----------------------------------
+// Type a name, see who matches (photo, niche, location, reach), click one to
+// preview their whole profile, then "Fill in report" copies it across: name,
+// email, photo, city + province, and every social link with its follower
+// count. Works for both Creator and Page entries.
+function renderTalentSearch(ci){
+  return `
+    <div class="talent-search" data-creator="${ci}">
+      <label class="talent-search-label">Find on the roster</label>
+      <input type="search" class="talent-search-input" data-creator="${ci}" placeholder="Search by name, niche or city, then fill in everything automatically" autocomplete="off" aria-label="Search the talent roster">
+      <div class="talent-search-pop" hidden></div>
+    </div>`;
+}
+function talentMatches(q){
+  q = String(q || '').trim().toLowerCase();
+  if(!q) return [];
+  const score = (t) => {
+    const n = String(t.name || '').toLowerCase();
+    if(n.startsWith(q)) return 0;
+    if(n.split(/\s+/).some(w => w.startsWith(q))) return 1;
+    if(n.includes(q)) return 2;
+    if([t.niche, t.location, t.email].some(v => String(v || '').toLowerCase().includes(q))) return 3;
+    return -1;
+  };
+  return rosterData.map(t => ({ t, s: score(t) })).filter(x => x.s >= 0)
+    .sort((a, b) => a.s - b.s || String(a.t.name).localeCompare(String(b.t.name))).slice(0, 6).map(x => x.t);
+}
+function talentRowHtml(t, active){
+  const reach = totalReach(t.socials);
+  const sub = [t.niche, t.location].filter(Boolean).join(' · ');
+  return `<button type="button" class="talent-hit ${active ? 'active' : ''}" data-talent="${escapeHtml(t.id)}">
+    <img src="${escapeHtml(photoOrFallback(t))}" alt="">
+    <span class="talent-hit-text"><b>${escapeHtml(t.name)}</b><small>${escapeHtml(sub || 'No details yet')}</small></span>
+    ${reach ? `<span class="talent-hit-reach">${formatReach(reach)}</span>` : ''}
+  </button>`;
+}
+function talentPreviewHtml(t){
+  const reach = totalReach(t.socials);
+  const loc = parseCanadianLocation(t.location);
+  const socials = (t.socials || []).filter(x => x.url || x.followers);
+  return `
+    <div class="talent-preview-head">
+      <img src="${escapeHtml(photoOrFallback(t))}" alt="">
+      <div>
+        <b>${escapeHtml(t.name)}</b>
+        <small>${escapeHtml([t.niche, t.location].filter(Boolean).join(' · ') || 'No niche or location on file')}</small>
+        ${reach ? `<small>Combined reach ${formatReach(reach)}</small>` : ''}
+      </div>
+    </div>
+    ${t.bio ? `<p class="talent-preview-bio">${escapeHtml(t.bio)}</p>` : ''}
+    <div class="talent-preview-socials">
+      ${socials.length ? socials.map(x => `<span class="talent-chip">${escapeHtml(x.platform || 'Link')}${x.followers ? ` <b>${escapeHtml(x.followers)}</b>` : ''}</span>`).join('') : '<span class="talent-preview-none">No social links on file</span>'}
+    </div>
+    <ul class="talent-preview-fill">
+      <li>Name and photo</li>
+      <li>${t.email ? 'Email (matches their live analytics)' : '<em>No email on file: add it by hand for Live Performance</em>'}</li>
+      <li>${loc.province ? `Location: ${escapeHtml([loc.city, loc.province].filter(Boolean).join(', '))}` : (t.location ? `<em>"${escapeHtml(t.location)}" isn't a Canadian province: set city and province by hand</em>` : '<em>No location on file</em>')}</li>
+      <li>${socials.length} profile link${socials.length === 1 ? '' : 's'} with follower counts</li>
+    </ul>
+    <div class="talent-preview-actions">
+      <button type="button" class="btn btn-primary btn-sm" data-use-talent="${escapeHtml(t.id)}" style="width:auto;">Fill in report</button>
+    </div>`;
+}
+function applyTalentToCreator(ci, t){
+  const c = reportDraft.creators[ci];
+  if(!c || !t) return;
+  c.name = t.name || c.name;
+  // Straight from the roster record so the two never drift apart by a typo:
+  // this IS the match the Live Performance panel relies on server-side.
+  c.email = t.email || c.email;
+  c.photo = photoOrFallback(t) || c.photo;
+  c.profiles = (t.socials || []).filter(x => x.url || x.followers).map(x => ({ platform: x.platform || 'Other', url: x.url || '', followers: x.followers || '' }));
+  // "Toronto, ON" fills city and province; anything else ("Remote",
+  // "Philippines") leaves them for manual entry. Picking a new person
+  // replaces the old person's location rather than keeping it.
+  const loc = parseCanadianLocation(t.location);
+  c.province = loc.province;
+  c.city = loc.city;
+}
+function wireTalentSearch(wrap){
+  wrap.querySelectorAll('.talent-search').forEach(box => {
+    const ci = Number(box.dataset.creator);
+    const input = box.querySelector('.talent-search-input');
+    const pop = box.querySelector('.talent-search-pop');
+    let hits = [], current = null;
+    const close = () => { pop.hidden = true; };
+    const paint = () => {
+      if(!hits.length){
+        pop.innerHTML = `<div class="talent-empty">${input.value.trim() ? 'No one on the roster matches that. You can still type their details in below.' : ''}</div>`;
+        pop.hidden = !input.value.trim();
+        return;
+      }
+      const t = hits.find(x => x.id === current) || hits[0];
+      current = t.id;
+      pop.innerHTML = `<div class="talent-hits">${hits.map(h => talentRowHtml(h, h.id === current)).join('')}</div><div class="talent-preview">${talentPreviewHtml(t)}</div>`;
+      pop.hidden = false;
+      pop.scrollIntoView({ block: 'nearest' }); // the modal scrolls: keep the whole panel in view
+    };
+    input.addEventListener('input', () => { hits = talentMatches(input.value); current = hits[0] ? hits[0].id : null; paint(); });
+    input.addEventListener('focus', () => { if(input.value.trim()) paint(); });
+    input.addEventListener('keydown', (e) => {
+      if(e.key === 'Escape'){ close(); return; }
+      if(!hits.length) return;
+      const i = hits.findIndex(h => h.id === current);
+      if(e.key === 'ArrowDown' || e.key === 'ArrowUp'){
+        e.preventDefault();
+        current = hits[(i + (e.key === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length].id;
+        paint();
+      } else if(e.key === 'Enter'){
+        e.preventDefault();
+        applyTalentToCreator(ci, hits[i < 0 ? 0 : i]);
+        renderCreatorsEditor();
+      }
+    });
+    pop.addEventListener('click', (e) => {
+      const use = e.target.closest('[data-use-talent]');
+      if(use){
+        applyTalentToCreator(ci, rosterData.find(t => t.id === use.dataset.useTalent));
+        renderCreatorsEditor();
+        return;
+      }
+      const hit = e.target.closest('[data-talent]');
+      if(hit){ current = hit.dataset.talent; paint(); }
+    });
+  });
+  if(!wireTalentSearch.bound){
+    wireTalentSearch.bound = true;
+    document.addEventListener('click', (e) => {
+      // composedPath, not e.target.closest(): clicking a result re-renders
+      // the panel, which detaches the clicked element before this runs.
+      if(e.composedPath().some(n => n.classList && n.classList.contains('talent-search'))) return;
+      document.querySelectorAll('.talent-search-pop').forEach(p => { p.hidden = true; });
+    });
+  }
+}
+
 function renderPageFields(c, ci){
   return `
+    ${renderTalentSearch(ci)}
     <div class="field"><label>Page Name</label><input type="text" class="report-creator-name" data-creator="${ci}" value="${escapeHtml(c.name)}" placeholder="Page name"></div>
     <div class="field">
       <label>Province <span style="font-weight:400; color:var(--muted);">(optional)</span></label>
@@ -1387,10 +1524,7 @@ function renderPageFields(c, ci){
 // brand doesn't have to click in to see either.
 function renderCreatorFields(c, ci){
   return `
-    <select class="report-pick-talent" data-creator="${ci}">
-      <option value="">Auto-fill from talent roster (pulls their photo + socials)…</option>
-      ${rosterData.map(t => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)}</option>`).join('')}
-    </select>
+    ${renderTalentSearch(ci)}
     <div class="field"><label>Creator Name</label><input type="text" class="report-creator-name" data-creator="${ci}" value="${escapeHtml(c.name)}" placeholder="Creator name"></div>
     <div class="field"><label>Email <span style="font-weight:400; color:var(--muted);">(matches this creator to their real analytics for the Live Performance panel)</span></label><input type="email" class="report-creator-email" data-creator="${ci}" value="${escapeHtml(c.email)}" placeholder="Must match their email in the talent roster"></div>
     <div class="field">
@@ -1537,31 +1671,7 @@ function wireCreatorsEditorEvents(){
     });
   });
 
-  wrap.querySelectorAll('.report-pick-talent').forEach(sel => {
-    sel.addEventListener('change', (e) => {
-      const ci = Number(e.target.dataset.creator);
-      const talent = rosterData.find(t => t.id === e.target.value);
-      if(!talent) return;
-      const c = reportDraft.creators[ci];
-      c.name = talent.name || c.name;
-      // Auto-fills straight from the roster record so the two never drift
-      // apart by a typo — this IS the match the Live Performance panel
-      // relies on server-side, so picking a talent here is the easiest way
-      // to get it right (a manually-typed email has to match exactly).
-      c.email = talent.email || c.email;
-      c.photo = photoOrFallback(talent) || c.photo;
-      c.profiles = (talent.socials || []).filter(s => s.url).map(s => ({ platform: s.platform || 'Other', url: s.url }));
-      // Same auto-fill idea for location: the roster's free-text `location`
-      // is split into city + province when it looks like "Toronto, Ontario"
-      // (or "Toronto, ON"), and a bare province name still fills province.
-      // Anything unrelated ("Remote", "Philippines") is left for manual
-      // entry rather than filling in something wrong.
-      const loc = parseCanadianLocation(talent.location);
-      if(!c.province && loc.province) c.province = loc.province;
-      if(!c.city && loc.city) c.city = loc.city;
-      renderCreatorsEditor();
-    });
-  });
+  wireTalentSearch(wrap);
   wrap.querySelectorAll('.report-creator-name').forEach(inp => {
     inp.addEventListener('input', (e) => { reportDraft.creators[Number(e.target.dataset.creator)].name = e.target.value; });
   });
