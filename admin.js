@@ -1453,7 +1453,7 @@ function talentPreviewHtml(t){
     <ul class="talent-preview-fill">
       ${bit('Name and photo')}
       ${bit(t.email ? 'Email (matches their live analytics)' : '<em>No email on file: add it by hand for Live Performance</em>')}
-      ${bit(t.province ? `Location: ${escapeHtml([t.city, t.province].filter(Boolean).join(', '))}` : (t.locationText ? `<em>"${escapeHtml(t.locationText)}" isn't a Canadian province: set city and province by hand</em>` : '<em>No location on file</em>'))}
+      ${bit(t.province ? `Location: ${escapeHtml([t.city, t.province].filter(Boolean).join(', '))}` : t.city ? `City: ${escapeHtml(t.city)} <em>(no province on file)</em>` : (t.locationText ? `<em>"${escapeHtml(t.locationText)}" isn't a Canadian province: set city and province by hand</em>` : '<em>No location on file</em>'))}
       ${bit(`${socials.length} profile link${socials.length === 1 ? '' : 's'} with follower counts`)}
       ${t.rates.length ? bit(`${t.rates.length} rate${t.rates.length === 1 ? '' : 's'}${t.rateFrom ? ` (from "${escapeHtml(t.rateFrom)}")` : ''}`) : ''}
       ${t.deliverables.length ? bit(`${t.deliverables.length} deliverable type${t.deliverables.length === 1 ? '' : 's'}`) : ''}
