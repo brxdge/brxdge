@@ -339,7 +339,7 @@
         <div class="cp-hd"><h3>${esc(c.name)}</h3><p class="meta">${esc(meta)}</p>${dueText ? `<p class="cp-due ${late}">${esc(dueText)}</p>` : ''}</div>
         <span class="cp-st ${esc(c.status)}">${esc(TST[c.status] || c.status)}</span>
       </div>
-      <p class="tc-nums"><span><b>${c.submitted}</b> submitted</span><span><b>${c.approved}</b> approved</span>${c.pay ? `<span><b>${esc(money(c.earned))}</b> earned</span><span class="tc-pay">${esc(money(c.pay))} per approved post</span>` : ''}</p>
+      <p class="tc-nums"><span><b>${c.submitted}</b> submitted</span><span><b>${c.approved}</b> approved</span></p>
       ${subs.length ? `<div class="ups"><h4>Your submissions</h4><ul>${subs.map((s) => upItem(c, s)).join('')}</ul></div>` : ''}
       ${canUpload(c) ? `<div class="cp-acts">${upBtn(c, null, 'Submit content')}</div>` : ''}
       <details class="cp-more" data-brief="${c.id}" open><summary>Brief and checklist</summary><div class="cp-plan">${campPlan(c, c.deliverables ? `<p class="cp-small">${plural(c.deliverables, 'deliverable')} in total${c.creatorCount > 1 ? `, across ${c.creatorCount} creators` : ''}.</p>` : '')}</div></details>
@@ -349,7 +349,7 @@
     const [dueText, late] = due(c);
     return `<article class="tc" id="oc-${c.id}">
       <div class="cp-top">${logoTag(c)}
-        <div class="cp-hd"><h3>${esc(c.name)}</h3><p class="meta">${esc([c.brandName, c.platforms.join(' · ')].filter(Boolean).join(' · '))}</p>${dueText ? `<p class="cp-due ${late}">${esc(dueText)}</p>` : ''}${c.pay ? `<p class="tc-pay">${esc(money(c.pay))} per approved post</p>` : ''}</div>
+        <div class="cp-hd"><h3>${esc(c.name)}</h3><p class="meta">${esc([c.brandName, c.platforms.join(' · ')].filter(Boolean).join(' · '))}</p>${dueText ? `<p class="cp-due ${late}">${esc(dueText)}</p>` : ''}</div>
       </div>
       <details class="cp-more"><summary>Brief and checklist</summary><div class="cp-plan">${campPlan(c)}</div></details>
       <div class="cp-acts"><button class="btn sm" type="button" data-join="${c.id}">Join this campaign</button></div>
@@ -374,7 +374,7 @@
         const f = `<b>${esc(s.name)}</b>`;
         ev.push({ at: s.at, k: 'up', t: s.kind === 'link' ? `You sent a link: ${f}` : `You uploaded ${f}`, s: s.kind === 'link' ? c.name : `${c.name} · ${fmtSize(s.size || 0)}` });
         if (!s.reviewedAt) return;
-        if (s.state === 'approved') ev.push({ at: s.reviewedAt, k: 'ok', t: `${esc(c.brandName || 'The brand')} approved ${f}`, s: [c.name, c.pay ? `${money(c.pay)} earned` : ''].filter(Boolean).join(' · ') });
+        if (s.state === 'approved') ev.push({ at: s.reviewedAt, k: 'ok', t: `${esc(c.brandName || 'The brand')} approved ${f}`, s: c.name });
         else if (s.state === 'changes' || s.state === 'replaced') ev.push({ at: s.reviewedAt, k: 'chg', t: `The team asked for changes on ${f}`, s: s.note || c.name });
       });
     });
@@ -439,8 +439,7 @@
       <span class="bc-top">${logoTag(c)}<span class="bc-hd"><b>${esc(c.name)}</b><small>${esc(c.brandName)}</small></span>${isOpen ? '' : `<span class="cp-st ${esc(c.status)}">${esc(TST[c.status] || c.status)}</span>`}</span>
       ${meta ? `<span class="bc-meta">${esc(meta)}</span>` : ''}
       ${dueText ? `<span class="bc-due ${late}">${esc(dueText)}</span>` : ''}
-      ${c.pay ? `<span class="tc-pay">${esc(money(c.pay))} per approved post</span>` : ''}
-      ${isOpen ? '' : `<span class="tc-nums"><span><b>${c.submitted}</b> submitted</span><span><b>${c.approved}</b> approved</span>${c.pay ? `<span><b>${esc(money(c.earned))}</b> earned</span>` : ''}</span>`}
+      ${isOpen ? '' : `<span class="tc-nums"><span><b>${c.submitted}</b> submitted</span><span><b>${c.approved}</b> approved</span></span>`}
       <span class="bc-foot"><span class="bc-pill ${st}">${esc(pill)}</span><span class="bc-go">Open${icon('go')}</span></span>
     </a>`;
   }
@@ -494,18 +493,17 @@
         const subs = subsOf(c), rev = subs.filter((s) => s.state === 'submitted').length, fix = subs.filter((s) => s.state === 'changes').length;
         return `<a class="bpi" href="#campaign/${c.id}"><span class="bpi-hd"><b>${esc(c.name)}</b>${due(c)[0] ? `<small class="${due(c)[1]}">${esc(due(c)[0])}</small>` : ''}</span>
           <span class="bsegs">${tSeg('Submitted', c.submitted, c.submitted, 'k1')}${tSeg('In review', rev, c.submitted, 'k3')}${tSeg('Changes asked', fix, c.submitted, 'k5')}${tSeg('Approved', c.approved, c.submitted, 'k4')}</span>
-          ${c.pay ? `<small class="bpi-pay">${esc(money(c.earned))} earned · ${esc(money(c.pay))} per approved post</small>` : ''}</a>`;
+          </a>`;
       }).join('') : '<p class="empty">Your live campaigns show up here with how each one is going.</p>'}</section>`;
     const ev = talentEvents(a).slice(0, 5);
     const recent = `<section class="card ra bx-in" style="--d:4"><div class="bp-hd"><h2>Recent activity</h2><a href="#activity">View all${icon('go')}</a></div>
       <ol class="evs sm">${ev.map(evItem).join('')}</ol></section>`;
     const openSec = open.length ? `<h2 class="cp-sec">Open to join <span>${open.length}</span></h2><div class="bcs">${open.slice(0, 3).map((c) => tCard(c, true)).join('')}</div>${open.length > 3 ? '<p class="more" style="margin-top:14px"><a class="btn ghost sm" href="#campaigns">See all open campaigns</a></p>' : ''}` : '';
     return `${hero}
-      <section class="stats bx-in" style="--d:2" aria-label="Your numbers">
+      <section class="stats s3 bx-in" style="--d:2" aria-label="Your numbers">
         ${stat('#campaigns', 'Live campaigns', live.length, `${plural(mine.length, 'campaign')} in total`)}
         ${stat('#submissions', 'Submitted', tot.sub, tot.sub === 1 ? 'piece of content' : 'pieces of content')}
         ${stat('#submissions', 'Approved', tot.appr, tot.sub ? `${Math.round(tot.appr / tot.sub * 100)}% of what you sent` : 'Nothing sent yet')}
-        ${stat('#summary', 'Earned', tot.earned, tot.paid ? 'From approved posts' : 'Pay is set per campaign', true)}
       </section>
       <div class="grid2 bgrid">${progress}${recent}</div>
       ${openSec}
@@ -844,11 +842,10 @@
     mine.forEach((c) => { const b = brand(c.brandName, c.brandLogo); if (b) b.camps++; });
     a.campaigns.forEach((r) => { const b = brand(r.brandName, ''); if (b) b.reports++; });
     return `${pageHead('Summary', 'Your work with BRXDGE so far.')}
-      <div class="stats">
+      <div class="stats s3">
         ${tile('Campaigns', mine.length, `${live.length} live · ${done} done`)}
         ${tile('Submitted', tot.sub, tot.sub === 1 ? 'piece of content' : 'pieces of content')}
         ${tile('Approved', tot.appr, tot.sub ? `${Math.round(tot.appr / tot.sub * 100)}% of what you submitted` : 'Nothing submitted yet')}
-        ${tile('Earned', esc(money(tot.earned)), tot.paid ? 'Approved posts × each campaign’s pay' : 'Pay is set per campaign')}
       </div>
       <div class="grid2">
         <div><section class="card">
@@ -862,7 +859,6 @@
               <span class="nums">
                 <span class="num"><b>${c.submitted}</b><small>submitted</small></span>
                 <span class="num"><b>${c.approved}</b><small>approved</small></span>
-                <span class="num"><b>${c.pay ? esc(money(c.earned)) : '—'}</b><small>earned</small></span>
               </span>
             </div>`;
           }).join('')}</div>` : `<p class="empty">${a.status === 'approved' ? 'Your numbers fill in once you are on a campaign.' : 'Your numbers fill in once you are approved and on a campaign.'}</p>`}
