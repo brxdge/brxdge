@@ -784,6 +784,88 @@ app.post('/api/campaign-reports/add', requireAuth, (req, res) => {
   }
 });
 
+// ---- Creators who only exist inside brand reports -------------------------
+// Past brand reports hold a lot of people who were never added to the talent
+// roster. The Campaign Workspace can only put roster profiles on a campaign,
+// so these two routes let staff search them and, when one is picked, turn
+// them into a roster profile that is HIDDEN from the public site.
+const norm = (v) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+// every creator/page saved in a report, newest report first, as { report, c }
+function reportCreatorEntries() {
+  const rows = db.prepare(`SELECT id, title, brandName, creators, updatedAt FROM campaign_reports ORDER BY updatedAt DESC`).all();
+  const out = [];
+  rows.forEach((r) => {
+    let list = [];
+    try { list = JSON.parse(r.creators || '[]'); } catch (e) { /* skip */ }
+    (Array.isArray(list) ? list : []).forEach((c) => {
+      if (c && typeof c.name === 'string' && c.name.trim() && c.id) out.push({ report: r, c });
+    });
+  });
+  return out;
+}
+// roster lookups so a report creator who is already on the roster isn't offered again
+function rosterKeys() {
+  const emails = new Set(); const names = new Set();
+  getFullRoster().forEach((t) => {
+    if (t.email) emails.add(norm(t.email));
+    if (t.name) names.add(norm(t.name));
+  });
+  return { emails, names };
+}
+app.get('/api/staff/report-creators', requireAuth, (req, res) => {
+  const { emails, names } = rosterKeys();
+  const seen = new Set();
+  const out = [];
+  reportCreatorEntries().forEach(({ report, c }) => {
+    const email = norm(c.email); const name = norm(c.name);
+    if ((email && emails.has(email)) || names.has(name)) return;
+    const key = email ? 'e:' + email : 'n:' + name;
+    if (seen.has(key)) return; // newest report's copy wins
+    seen.add(key);
+    const profiles = (Array.isArray(c.profiles) ? c.profiles : []).filter((x) => x && (x.url || x.followers));
+    out.push({
+      reportId: report.id, creatorId: c.id, name: String(c.name).trim(), email: String(c.email || '').trim(),
+      photo: typeof c.photo === 'string' ? c.photo : '', city: String(c.city || ''), province: String(c.province || ''),
+      platforms: profiles.map((x) => String(x.platform || '')).filter(Boolean), from: report.title || report.brandName || 'Untitled report',
+    });
+  });
+  res.json(out);
+});
+const addHiddenRosterTalent = db.transaction((t) => {
+  const row = db.prepare(`SELECT COALESCE(MAX(sortOrder), -1) + 1 AS n FROM talents`).get();
+  insertTalent.run(
+    t.id, t.name, '', '', t.photo, '', '', t.location, '[]', row.n, '[]', '[]', '', '', '', '[]', '[]', '[]', '[]', 1, t.email
+  );
+  t.socials.forEach((x, si) => insertSocial.run(t.id, x.platform, x.url, x.followers, '', '', '', '', si));
+});
+// Body: { reportId, creatorId }. Reads the person from the saved report (never
+// from the browser), finds or makes their roster profile, returns the ref the
+// campaign routes use ("r:<id>").
+app.post('/api/staff/roster-from-report', requireAuth, (req, res) => {
+  const b = req.body || {};
+  const hit = reportCreatorEntries().find(({ report, c }) => report.id === String(b.reportId || '') && String(c.id) === String(b.creatorId || ''));
+  if (!hit) return res.status(404).json({ error: 'That creator is no longer in the report.' });
+  const c = hit.c;
+  const email = String(c.email || '').trim().slice(0, 200);
+  const existing = getFullRoster().find((t) => (email && norm(t.email) === norm(email)) || norm(t.name) === norm(c.name));
+  if (existing) return res.json({ ok: true, id: existing.id, ref: 'r:' + existing.id, created: false });
+  const clip = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
+  const photo = typeof c.photo === 'string' && /^(https?:\/\/|\/|data:image\/)/i.test(c.photo) ? c.photo.slice(0, 2000) : '';
+  const t = {
+    id: newId('t'), name: clip(c.name, 120), email, photo,
+    location: [clip(c.city, 80), clip(c.province, 60)].filter(Boolean).join(', '),
+    socials: (Array.isArray(c.profiles) ? c.profiles : []).filter((x) => x && (x.url || x.followers)).slice(0, 12)
+      .map((x) => ({ platform: clip(x.platform, 40) || 'Other', url: clip(x.url, 500), followers: clip(x.followers, 40) })),
+  };
+  try {
+    addHiddenRosterTalent(t);
+    res.json({ ok: true, id: t.id, ref: 'r:' + t.id, created: true });
+  } catch (err) {
+    console.error('roster-from-report error:', err);
+    res.status(500).json({ error: 'Could not add them to the roster. Try again.' });
+  }
+});
+
 // POST /api/campaign-reports/:id/regenerate-passcode — auth required.
 // Swaps in a fresh passcode for one report (e.g. it leaked, or the brand
 // contact changed) without touching anything else about it or requiring
