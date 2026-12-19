@@ -512,6 +512,34 @@ a{ color:inherit; }
   .truncate{ max-width:160px; }
 }
 
+/* ---------- REPORT EDITOR: ROSTER SEARCH ---------- */
+.talent-search{ position:relative; margin-bottom:14px; }
+.talent-search-label{ display:block; font-size:12.5px; font-weight:600; color:var(--muted); margin-bottom:6px; }
+.talent-search-input{ width:100%; padding:11px 13px; border:1.5px solid var(--accent); border-radius:10px; font-size:14.5px; color:var(--text); background:var(--panel); outline:none; }
+.talent-search-pop{ position:absolute; z-index:30; left:0; right:0; top:100%; margin-top:6px; display:flex; background:var(--panel); border:1px solid var(--border); border-radius:14px; box-shadow:0 18px 50px rgba(0,0,0,0.2); overflow:hidden; max-height:380px; }
+.talent-search-pop[hidden]{ display:none; }
+.talent-hits{ flex:0 0 46%; border-right:1px solid var(--border); overflow-y:auto; padding:6px; }
+.talent-hit{ display:flex; align-items:center; gap:10px; width:100%; padding:8px; border:0; border-radius:10px; background:none; text-align:left; color:var(--text); }
+.talent-hit:hover, .talent-hit.active{ background:var(--bg); }
+.talent-hit img{ width:38px; height:38px; border-radius:50%; object-fit:cover; flex:none; background:var(--bg); }
+.talent-hit-text{ display:flex; flex-direction:column; min-width:0; flex:1; }
+.talent-hit-text b{ font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.talent-hit-text small{ font-size:12px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.talent-hit-reach{ font-size:12px; font-weight:700; color:var(--muted); flex:none; }
+.talent-preview{ flex:1; padding:16px; overflow-y:auto; min-width:0; }
+.talent-preview-head{ display:flex; gap:12px; align-items:center; margin-bottom:10px; }
+.talent-preview-head img{ width:56px; height:56px; border-radius:50%; object-fit:cover; background:var(--bg); }
+.talent-preview-head b{ display:block; font-size:16px; }
+.talent-preview-head small{ display:block; font-size:12.5px; color:var(--muted); }
+.talent-preview-bio{ font-size:13px; color:var(--muted); margin:0 0 10px; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+.talent-preview-socials{ display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px; }
+.talent-chip{ font-size:12px; padding:3px 10px; border-radius:999px; background:var(--bg); border:1px solid var(--border); }
+.talent-preview-none{ font-size:12.5px; color:var(--muted); }
+.talent-preview-fill{ margin:0 0 12px; padding-left:18px; font-size:12.5px; color:var(--muted); }
+.talent-preview-fill em{ color:#B45309; font-style:normal; }
+.talent-empty{ padding:16px; font-size:13px; color:var(--muted); }
+@media (max-width:640px){ .talent-search-pop{ flex-direction:column; max-height:70vh; overflow-y:auto; } .talent-hits{ flex:none; border-right:0; border-bottom:1px solid var(--border); } }
+
 /* ---------- DAY / NIGHT THEME ---------- */
 /* the icon shows the theme the button switches TO */
 #themeToggleBtn .ti-sun{ display:none; }
@@ -664,6 +692,6 @@ html.dark-mode img{ color-scheme:light; }
      changes, same convention already used for these on index.html/
      talent.html. -->
 <script src="talent-wizard.js?v=4"></script>
-<script src="admin.js?v=22"></script>
+<script src="admin.js?v=23"></script>
 </body>
 </html>
