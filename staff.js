@@ -426,6 +426,7 @@
       if (tab === 'indiv') return hello('Individual report', 'Search a creator or page by name to see how they are doing and download their report.') + `<div class="rbar noprint">${tabs}${ranges}</div>` + indivView();
       if (tab === 'perf') return hello('Reports', 'How your campaigns, creators and brands are performing. The brand reports you share with a passcode are under Brand reports.') + `<div class="rbar">${tabs}${ranges}</div>` + perfView();
       const list = D.reports.filter(rMatch).sort((a, b) => ts(b.updatedAt) - ts(a.updatedAt));
+      const unlinked = D.reports.filter((r) => !D.campaigns.some((c) => c.reportId === r.id)).length;
       const cards = list.map((r) => {
         const logins = D.brands.filter((b) => bReportIds(b).includes(r.id)).length;
         const camp = D.campaigns.find((c) => c.reportId === r.id);
@@ -433,13 +434,14 @@
         return `
         <article class="cc">
           <div class="tp"><span class="ch n">${esc(r.brandName || 'Brand')}</span><span class="muted" style="font-size:13px">Updated ${esc(date(r.updatedAt, false))}</span></div>
-          <div class="who">${logo(r)}<div><h3>${esc(r.title || r.brandName || 'Untitled report')}</h3><small>${esc(r.slug ? `${location.host}/${r.slug}-report` : '')}</small>${camp ? `<small>Campaign: <button type="button" class="nm" data-camp="${camp.id}">${esc(camp.name)}</button></small>` : ''}</div></div>
+          <div class="who">${logo(r)}<div><h3>${esc(r.title || r.brandName || 'Untitled report')}</h3><small>${esc(r.slug ? `${location.host}/${r.slug}-report` : '')}</small>${camp ? `<small>Campaign: <button type="button" class="nm" data-camp="${camp.id}">${esc(camp.name)}</button></small>` : `<small><span class="ch a">No campaign</span> <button type="button" class="nm" data-act="report-link" data-id="${esc(r.id)}">Link to a campaign</button></small>`}</div></div>
           <div class="nums"><div><b>${r.creators.length}</b>Creators</div><div><b>${r.postCount}</b>Posts</div><div><b>${logins}</b>Brand logins</div></div>
           ${r.creators.length ? `<div class="cast">${r.creators.slice(0, 6).map((n) => av(n, '', 's')).join('')}${more > 0 ? `<small>+${more} more</small>` : ''}</div>` : ''}
           <div class="acts"><button class="btn dk sm" type="button" data-act="report-open" data-id="${esc(r.id)}">Open report</button><button class="btn sm" type="button" data-act="report-copy" data-id="${esc(r.id)}">Copy link</button></div>
         </article>`;
       }).join('');
-      return hello('Reports', ui.q ? `Results for “${esc(ui.q)}”` : 'Every brand report: who posted, and who can open it.', btnAdd('report')) + `<div class="rbar">${tabs}</div>`
+      return hello('Reports', ui.q ? `Results for “${esc(ui.q)}”` : 'Each brand report belongs to a campaign: who posted, and who can open it.', btnAdd('report')) + `<div class="rbar">${tabs}</div>`
+        + (unlinked ? `<p class="note" style="margin:0 0 14px">${plural(unlinked, 'report')} ${unlinked === 1 ? 'isn’t' : 'aren’t'} linked to a campaign. Use “Link to a campaign” on the card to connect ${unlinked === 1 ? 'it' : 'them'}.</p>` : '')
         + (list.length ? `<div class="cgrid">${cards}</div>` : `<section class="card">${empty('No reports here', D.reports.length ? 'No reports match your search.' : 'Add a brand report to share a campaign’s results with the brand.', 'rp')}</section>`);
     },
 
@@ -875,6 +877,7 @@
     if (d.type === 'review') return reviewDrawer(d.id, d.sid);
     if (d.type === 'camp-form') return campFormDrawer(d.id);
     if (d.type === 'report-add') return reportAddDrawer(d);
+    if (d.type === 'report-pick') return reportPickDrawer(d);
     if (d.type === 'team-add') return teamAddDrawer();
   }
 
@@ -1323,6 +1326,23 @@
      POST /api/campaign-reports/add. Posts and pages are added afterwards in
      the admin site. From a campaign, it starts with the campaign's name,
      brand and roster creators, and is linked to the campaign once made. */
+  /* ---- brand report: pick its campaign first ----
+     Reports belong to campaigns. "Add brand report" starts here; choosing a
+     campaign opens the usual Add form with the campaign's name, brand,
+     creators and brand logins filled in. The same list links an existing
+     report that has no campaign yet (d.link = that report's id). */
+  function reportPickDrawer(d = {}) {
+    const rep = d.link ? D.reports.find((r) => r.id === d.link) : null;
+    if (d.link && !rep) return closeDrawer();
+    const open = D.campaigns.filter((c) => !c.reportId).sort((a, b) => (rep ? sameName(b.brandName, rep.brandName) - sameName(a.brandName, rep.brandName) : 0) || (a.deadline || '9999').localeCompare(b.deadline || '9999') || a.name.localeCompare(b.name));
+    const hasOne = D.campaigns.length - open.length;
+    const row = (c) => `<button type="button" class="ares" data-act="${rep ? 'report-link-do' : 'report-add'}" data-id="${c.id}" data-campaign="${c.id}"${rep ? ` data-report="${esc(rep.id)}"` : ''}>${blogo(c.brandName, 's')}<span><b>${esc(c.name)}</b><small>${esc([c.brandName, CST[c.status] ? CST[c.status][0] : '', plural(c.creators.length, 'creator')].filter(Boolean).join(' · '))}</small></span><em>${rep ? 'Link' : 'Use'}</em></button>`;
+    const body = open.length
+      ? `<div class="assign-res" style="max-height:none">${open.map(row).join('')}</div>${hasOne ? `<p class="note" style="margin-top:10px">${plural(hasOne, 'other campaign')} already ${hasOne === 1 ? 'has' : 'have'} a report.</p>` : ''}`
+      : `<div class="empty">${ico('cp', '')}<b>${D.campaigns.length ? 'Every campaign already has a report' : 'No campaigns yet'}</b>${D.campaigns.length ? 'Open a campaign to see its report, or add a new campaign.' : 'A brand report is made from a campaign. Add the campaign first.'}</div><div class="linkrow"><button class="lnk" type="button" data-act="campaign-add">Add a campaign ${ico('ar')}</button></div>`;
+    showDrawer(drawerHtml(rep ? 'Link to a campaign' : 'Which campaign is it for?', rep ? `“${esc(rep.title || rep.brandName)}” isn’t linked to a campaign yet.` : 'A brand report is built from a campaign: its name, brand, creators and brand logins come across.',
+      body, `<button class="btn" type="button" data-act="close">Cancel</button>`));
+  }
   function reportAddDrawer(d = {}) {
     const camp = d.campaign ? campById(d.campaign) : null;
     const names = new Map();
@@ -1998,7 +2018,15 @@
     'creator-add'(t) { openDrawer({ type: 'creator-add', roster: t.dataset.roster || '' }); },
     'brand-add'(t) { openDrawer({ type: 'brand', id: 0, live: false, brandName: t.dataset.brand || '', campaign: Number(t.dataset.campaign) || 0 }); },
     'campaign-add'() { openDrawer({ type: 'camp-form', id: 0 }); },
-    'report-add'(t) { openDrawer({ type: 'report-add', campaign: Number(t.dataset.campaign) || 0 }); },
+    // a brand report belongs to a campaign: pick the campaign first (the campaign drawer's own button already knows it)
+    'report-add'(t) { const campaign = Number(t.dataset.campaign) || 0; openDrawer(campaign ? { type: 'report-add', campaign } : { type: 'report-pick' }); },
+    'report-link'(t) { openDrawer({ type: 'report-pick', link: t.dataset.id }); },
+    async 'report-link-do'(t) {
+      await busy(t, async () => {
+        await api(`/api/staff/campaigns/${t.dataset.id}`, { method: 'POST', body: { reportId: t.dataset.report } });
+        closeDrawer(); toast('Report linked to the campaign'); await refresh();
+      });
+    },
     'step-back'() { const f = $('#dr form[data-steps]'); if (f) goStep(Math.max(1, Number(f.dataset.step) - 1)); },
     'camp-menu'(t) { openPop(t); },
     'camp-open'(t) { closePop(); openDrawer({ type: 'camp', id: Number(t.dataset.id), live: true }); },

@@ -767,3 +767,4 @@ html.dark-mode select,html.dark-mode input,html.dark-mode textarea{color-scheme:
   .card,.kpi,.row{break-inside:avoid}
   .card{border-color:#ddd}
 }
+.ares>.logo{flex:none;width:36px;height:36px}
